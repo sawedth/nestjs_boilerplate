@@ -37,7 +37,14 @@ A tester prompt with the task name, the round, what changed and what was fixed. 
 3. **Run checks**, in this order, every round: `pnpm build`, `pnpm lint:check`, `pnpm format:check`, `pnpm test`. Run `pnpm test:e2e` when request or response behavior changed.
 4. **Log every run** in `tasks/test-logs/<task-name>.md`: round number, pass or fail, nothing skipped.
 5. **Corrections**: list every open problem in `tasks/corrections/<task-name>.md` with severity (HIGH, MEDIUM, LOW), file:line, what is wrong and how to fix it.
-6. **Big bug outside this task**: create `tasks/todo/<short-bug-name>.md` from `.claude/templates/task.md`.
+6. **Bug outside this task**: a big one gets its own `tasks/todo/<short-bug-name>.md` from `.claude/templates/task.md`. A LOW one goes as a line in `tasks/todo/low-fixes.md` (create it from `.claude/templates/low-fixes.md` if missing).
+
+## Phase-end tasks
+
+See `CLAUDE.md` → Phase end. They run like any task, with these extra rules:
+
+- **`<phase>-low-fixes`:** check every item in the task file and tick the fixed ones. PASS only when no item of any severity is open. Never carry a LOW item to the next list.
+- **`<phase>-e2e`:** read the task file, `docs/ROADMAP.md` and the phase's `docs/CHANGELOG.md` entries. Write e2e tests in `test/` for every flow in the task file, and add flows you find missing. Cover the happy path, auth failures and the effects one module has on another. Run every check from step 3 every round, `pnpm test:e2e` included.
 
 ## End of every round
 

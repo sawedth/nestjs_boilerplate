@@ -1,10 +1,12 @@
 # Roadmap
 
-Bigger goals, in order. Move an item to PLAN.md when work starts.
+Phases, in order. Move a task to PLAN.md when work starts. Every phase ends with its LOW fixes and e2e tasks (see `CLAUDE.md` → Phase end).
 
-## Soon
+## Phase 1: <name>
 
-- <goal>
+- <task-name>: <goal>
+- phase-1-low-fixes: fix the LOW items this phase left open
+- phase-1-e2e: e2e pass over everything this phase changed
 
 ## Later
 

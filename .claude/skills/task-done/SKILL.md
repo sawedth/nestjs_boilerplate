@@ -1,6 +1,6 @@
 ---
 name: task-done
-description: Close a finished task. Use at the end of every task, after the tester session said PASS. The coder runs it, never the tester. Writes the changelog, moves the task MDs, compares branches when more than one backend dev works here, updates README when needed and gives the final done/commit/deploy report.
+description: Close a finished task. Use at the end of every task, after the tester session said PASS. The coder runs it, never the tester. Writes the changelog, carries open LOW items to the LOW fixes list, creates the phase-end LOW fixes and e2e tasks when a big change ends, moves the task MDs, compares branches when more than one backend dev works here, updates README when needed and gives the final done/commit/deploy report.
 ---
 
 # Close a task
@@ -19,19 +19,30 @@ If not: stop. Report **Not done ❌** and list what is open.
 - Big change (new module, endpoint change, new env vars, new setup step)? Update `README.md`.
 - Update `docs/PLAN.md` (and `docs/ROADMAP.md`) if the task was listed there.
 
-## 3. Move the files
+## 3. Carry open LOW items
+
+Copy every open LOW item from `tasks/corrections/<task-name>.md` to `tasks/todo/low-fixes.md` as `- [ ] <task-name>: <item>`. Create the file from `.claude/templates/low-fixes.md` if it is missing. Skip this for a `<phase>-low-fixes` task, which closes with no open items.
+
+## 4. Phase end check
+
+Is this the last feature task of a big change (see `CLAUDE.md` → Phase end)? If you are not sure, ask the user.
+
+- **Yes:** rename `tasks/todo/low-fixes.md` to `tasks/todo/<phase>-low-fixes.md` (skip if it has no items). Create `tasks/todo/<phase>-e2e.md` from `.claude/templates/phase-e2e.md` and fill in the scope and main flows. Tell the user these two run next, LOW fixes first.
+- **This was `<phase>-e2e`:** mark the phase done in `docs/ROADMAP.md`.
+
+## 5. Move the files
 
 - `tasks/in-progress/<task-name>.md` → `tasks/done/` and set **Status: done**.
 - Communication MDs for this task: move them to the right folder (see `CLAUDE.md` → Moving MDs).
 
-## 4. Compare branches (more than one backend dev only)
+## 6. Compare branches (more than one backend dev only)
 
 Run the `/compare-branches` steps and add the result to the report.
 
-## 5. Final report
+## 7. Final report
 
 Use the standard report from `CLAUDE.md`: status, commit, deploy.
 
-## 6. Clean up (only with a clear yes)
+## 8. Clean up (only with a clear yes)
 
 Ask: "The task is in the changelog. Should I delete its task, test log and corrections files?" Delete only after the user says yes.

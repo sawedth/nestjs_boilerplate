@@ -37,7 +37,7 @@ Every task runs with two sessions side by side: one **coder** (a normal `claude`
 3. **Hand off (coder):** when the code is ready, end your turn with a **tester prompt**. Never start the tester yourself, not even as a subagent.
 4. **Test (tester):** test, review, log to `tasks/test-logs/<task-name>.md`, list fixes in `tasks/corrections/<task-name>.md`, then end your turn with a **coder prompt**.
 5. **Fix (coder):** fix every open HIGH and MEDIUM correction, then end your turn with the next tester prompt. Repeat 4 and 5 until PASS.
-6. **Close (coder):** on PASS, run `/task-done`. It writes the changelog, moves the files, compares branches and asks before deleting done files.
+6. **Close (coder):** on PASS, run `/task-done`. It writes the changelog, carries open LOW items to `tasks/todo/low-fixes.md`, moves the files, compares branches and asks before deleting done files.
 
 **Tester prompt** (coder → tester): one `text` code block the user can paste as is:
 
@@ -67,6 +67,17 @@ Run /task-done.
 ```
 
 Tiny tasks (a question, a one-line config change) need no task file, but still end with the final report.
+
+### Phase end: LOW fixes, then e2e
+
+A PASS can leave LOW items open. `/task-done` collects them in `tasks/todo/low-fixes.md`. The tester adds small bugs it finds outside its task there too.
+
+A **big change** is a phase in `docs/ROADMAP.md`. Without a plan, it is a new module, an auth or security change, or a change across several modules. Every big change ends with two tasks, run like any other task, in this order:
+
+1. **`<phase>-low-fixes`:** the collected `low-fixes.md`, renamed. Fix every item. PASS only when no item of any severity is open, or the user said to drop it. Skip this task when the list is empty.
+2. **`<phase>-e2e`:** full e2e pass over everything the big change touched. The tester writes e2e tests for the main user flows across modules and runs the whole unit and e2e suite. No new features here, only fixes for what it finds.
+
+`<phase>` is the phase or change name, like `phase-2` or `payments`. When you write a plan, end every phase with these two tasks. When `/task-done` closes the last task of a big change, it creates them in `tasks/todo/`.
 
 ## Final report (coder, end of every task)
 
