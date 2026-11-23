@@ -41,7 +41,7 @@ Run the `/compare-branches` steps and add the result to the report.
 
 ## 7. Final report
 
-Use the standard report from `CLAUDE.md`: status, commit, deploy.
+Use the standard report from `CLAUDE.md`: status, commit, deploy. Give the commit as ready commands, following `CLAUDE.md` → Commits. List only this task's files, from `git status`.
 
 ## 8. Clean up (only with a clear yes)
 

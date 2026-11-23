@@ -79,12 +79,22 @@ A **big change** is a phase in `docs/ROADMAP.md`. Without a plan, it is a new mo
 
 `<phase>` is the phase or change name, like `phase-2` or `payments`. When you write a plan, end every phase with these two tasks. When `/task-done` closes the last task of a big change, it creates them in `tasks/todo/`.
 
+## Commits
+
+You never commit (rule 1). You give the user ready commands, following this strategy:
+
+- **When:** one commit per finished task, in the final report. Never after each edit. A task with unrelated parts, like a feature plus a package update, gets one commit per part. Tests go in the same commit as the code they test.
+- **Message:** Conventional Commits, checked by commitlint: `type(scope): what changed`. Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`, `ci`, `build`. Scope is the module or area, like `auth` or `mail`. Subject: present tense, lowercase, no period, max 72 characters. Optional body says why, with lines of max 100 characters.
+- **Files:** `git add` with exact paths. Never `git add -A`, `git add .` or `-f`. Never stage `.env*` or the local MD folders.
+- **Format:** one `bash` block for `git add` and one for `git commit`. Use one `-m` per body line.
+- **Hooks:** they run lint, format, build and a secret scan. If one fails, fix the cause. Never suggest `--no-verify`.
+
 ## Final report (coder, end of every task)
 
 The tester never writes this. It ends every round with the coder prompt.
 
 - **Status:** Done ✅ or Not done ❌ (say what is left and why)
-- **Commit:** what to commit, or "nothing to commit". Multi-dev: "Run /compare-branches first."
+- **Commit:** the ready commands from "Commits", or "nothing to commit". Multi-dev: "Run /compare-branches first."
 - **Deploy:** "No deploy needed" or "Deploy needed: Terraform / GitHub Deploy workflow. I did not deploy."
 
 ## MD files
