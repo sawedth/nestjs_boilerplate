@@ -12,6 +12,7 @@ Talk simply. Ask with the AskUserQuestion tool and put your recommended option f
 1. **Project name**: short name of the API.
 2. **MD language** for docs, tasks and communication MDs: English (recommended for mixed teams) or Turkish.
 3. **More than one backend dev?** If yes, ask the base branch name (default `main`).
+4. **Work branch**: the branch this dev commits to. One dev: default is the base branch. More than one: each dev gets their own, like `development`.
 
 ## 2. Save the answers
 

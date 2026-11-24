@@ -12,6 +12,7 @@ NestJS 12 API boilerplate: Drizzle + PostgreSQL, Redis, BullMQ, JWT auth, Swagge
 - **MD language:** NOT SET (for docs/, tasks/ and communication/ MDs)
 - **Backend devs:** NOT SET. If more than one → run `/compare-branches` before every commit and log every finished task in `internal/INTERNAL_CHANGELOG.md`
 - **Base branch:** NOT SET
+- **Work branch:** NOT SET (the branch you commit to; one per dev when more than one)
 - **Deploy:** Terraform in `infra/gcp/` or `infra/aws/` + manual GitHub "Deploy" workflow, off until the repo variable `DEPLOY_TARGET` is set. Humans only.
 
 ## Hard rules
@@ -25,21 +26,41 @@ NestJS 12 API boilerplate: Drizzle + PostgreSQL, Redis, BullMQ, JWT auth, Swagge
 7. **Ask before big choices and give your recommendation.** Always speak up about security.
 8. **Use the latest stable and secure version** of every package and tool. Check before you add one.
 9. **Keep the file structure clean.** Follow `.claude/rules/nestjs.md` (loads when you touch `src/` or `test/`).
+10. **Simple and surgical.** Write the minimum code that solves the task, nothing speculative. Touch only what the task needs. Mention unrelated problems, don't fix them silently.
 
 `.claude/settings.json` and `.claude/hooks/guard.mjs` enforce rules 1–4. If a call is blocked, do not look for a way around it. Tell the user. The guard stops mistakes but is not a sandbox, so follow the rules even where nothing blocks you.
+
+## Steps left
+
+Progress on `docs/ROADMAP.md`, kept here so the whole team sees it. Show this block, as is, right above every tester prompt and in every final report. When you write a plan, fill it from the roadmap. `/task-done` ticks the finished step and moves `<` to the next one. When a phase ends, replace it with the next phase.
+
+```text
+No plan yet.
+```
+
+Format (`[x]` done, `[ ]` left, `<` currently):
+
+```text
+Phase 1: <name>
+  [x] <task-name>          <one line>
+  [ ] <task-name>          <one line>   <
+  [ ] phase-1-low-fixes
+  [ ] phase-1-e2e
+Next: Phase 2: <name>
+```
 
 ## How a task runs
 
 Every task runs with two sessions side by side: one **coder** (a normal `claude` session) and one **tester** (`claude --agent tester`). Keep the same two sessions for the whole task. One pair can also do a few tasks in a row. The two sessions never call each other. Each one ends its turn with a prompt, and the user pastes it into the other session.
 
-1. **Start (coder):** create `tasks/in-progress/<task-name>.md` from `.claude/templates/task.md`. Work for later goes to `tasks/todo/`.
+1. **Start (coder):** create `tasks/in-progress/<task-name>.md` from `.claude/templates/task.md`. Work for later goes to `tasks/todo/`. Say if the task is a big update that needs its own branch (see Branches).
 2. **Code (coder):** follow `.claude/rules/`.
 3. **Hand off (coder):** when the code is ready, end your turn with a **tester prompt**. Never start the tester yourself, not even as a subagent.
 4. **Test (tester):** test, review, log to `tasks/test-logs/<task-name>.md`, list fixes in `tasks/corrections/<task-name>.md`, then end your turn with a **coder prompt**.
 5. **Fix (coder):** fix every open HIGH and MEDIUM correction, then end your turn with the next tester prompt. Repeat 4 and 5 until PASS.
-6. **Close (coder):** on PASS, run `/task-done`. It writes the changelog, carries open LOW items to `tasks/todo/low-fixes.md`, moves the files, compares branches and asks before deleting done files.
+6. **Close (coder):** on PASS, run `/task-done`. It writes the changelog, carries open LOW items to `tasks/todo/low-fixes.md`, updates **Steps left**, moves the files, compares branches and deletes the done task's files.
 
-**Tester prompt** (coder → tester): one `text` code block the user can paste as is:
+**Tester prompt** (coder → tester): the **Steps left** block first, then one `text` code block the user can paste as is:
 
 ```text
 Tester: round <n> of task <task-name>.
@@ -47,7 +68,10 @@ Task file: tasks/in-progress/<task-name>.md
 What changed: <files and areas since the last round, 1-3 lines>
 Fixed: <correction items fixed, or "first round">
 Check hard: <risky parts, or "nothing special">
+Run e2e: <"yes: <why>" or "no">
 ```
+
+**When to run e2e:** not every round. Say `Run e2e: yes` only when a big step is done: a plan step marked `(e2e)` in the task file, a `<phase>-e2e` task, or a feature branch that is about to go to merge. The phase-end e2e task covers the rest.
 
 **Coder prompt** (tester → coder): one `text` code block the user can paste as is:
 
@@ -79,6 +103,13 @@ A **big change** is a phase in `docs/ROADMAP.md`. Without a plan, it is a new mo
 
 `<phase>` is the phase or change name, like `phase-2` or `payments`. When you write a plan, end every phase with these two tasks. When `/task-done` closes the last task of a big change, it creates them in `tasks/todo/`.
 
+## Branches
+
+- Commit to your work branch from Project info.
+- **Big updates get their own branch:** a new module, a new roadmap phase or feature area, a big schema change or a breaking API change. Name it `feature/<short-name>`, started from your work branch, never from the base branch. At task start, say the task is big and give the branch name. The human creates it.
+- Small edits, upgrades and normal tasks stay on the work branch.
+- Never merge or plan merges between branches. The human decides that.
+
 ## Commits
 
 You never commit (rule 1). You give the user ready commands, following this strategy:
@@ -95,6 +126,7 @@ The tester never writes this. It ends every round with the coder prompt.
 
 - **Status:** Done ✅ or Not done ❌ (say what is left and why)
 - **Commit:** the ready commands from "Commits", or "nothing to commit". Multi-dev: "Run /compare-branches first."
+- **Migrations:** "None" or "New migration needed: run `pnpm db:generate`. I did not run it."
 - **Deploy:** "No deploy needed" or "Deploy needed: Terraform / GitHub Deploy workflow. I did not deploy."
 
 ## MD files
@@ -118,7 +150,7 @@ Missing folders? Run `/project-setup`. Templates are in `.claude/templates/`.
 **Moving MDs (do it yourself, right away):**
 - Task: `todo/` → `in-progress/` (work starts) → `done/` (tester PASS + changelog written).
 - Message: `will-send/` → `sent-waiting/` (sent, needs an answer) or `sent-done/` (sent, no answer needed). `sent-waiting/` → `sent-done/` when the answer comes. A handled inbox MD → `sent-done/` (it means closed).
-- Done task files may be deleted only after they are in the changelog **and** the user says yes.
+- A done task's files (task, test log, corrections) are deleted once the task is in the changelog and its open LOW items are in `tasks/todo/low-fixes.md`.
 
 Use `/message` to write or handle team messages.
 

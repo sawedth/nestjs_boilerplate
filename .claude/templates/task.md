@@ -10,6 +10,8 @@
 
 ## Plan
 
+<!-- Mark a big step with (e2e): the tester runs the e2e suite when it is done. -->
+
 - [ ] <step>
 - [ ] <step>
 

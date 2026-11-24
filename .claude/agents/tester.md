@@ -34,7 +34,7 @@ A tester prompt with the task name, the round, what changed and what was fixed. 
    - security holes (auth bypass, missing `@Roles`/guards, injection, secrets in code or logs, data leaks in responses, missing rate limits)
    - broken team rules from `CLAUDE.md` and `.claude/rules/` (one DTO/enum per file, comments max 2 sentences, Swagger text short and clear, layering)
 2. **Write tests** for the changed behavior. Write them to break the code, not to confirm it. Use `.claude/templates/` for the log and corrections format.
-3. **Run checks**, in this order, every round: `pnpm build`, `pnpm lint:check`, `pnpm format:check`, `pnpm test`. Run `pnpm test:e2e` when request or response behavior changed.
+3. **Run checks**, in this order, every round: `pnpm build`, `pnpm lint:check`, `pnpm format:check`, `pnpm test`. Run `pnpm test:e2e` only when the tester prompt says `Run e2e: yes` (a big step is done). When the guard hook or `scripts/check-rules.mjs` changed, run just those specs: `pnpm test:e2e guard-hook check-rules`.
 4. **Log every run** in `tasks/test-logs/<task-name>.md`: round number, pass or fail, nothing skipped.
 5. **Corrections**: list every open problem in `tasks/corrections/<task-name>.md` with severity (HIGH, MEDIUM, LOW), file:line, what is wrong and how to fix it.
 6. **Bug outside this task**: a big one gets its own `tasks/todo/<short-bug-name>.md` from `.claude/templates/task.md`. A LOW one goes as a line in `tasks/todo/low-fixes.md` (create it from `.claude/templates/low-fixes.md` if missing).
