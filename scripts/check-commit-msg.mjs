@@ -3,12 +3,14 @@
 // Usage: `node scripts/check-commit-msg.mjs <commit-msg-file>`.
 import { readFileSync } from 'node:fs';
 
+// Each line may start with symbols, such as a comment char or an emoji.
 const AI_CREDIT = [
-  // Only the AI forms: "Claude", "Claude Opus 5.5", "Claude Code", or the Anthropic noreply email.
-  /^\s*co-authored-by:\s*claude(\s+(opus|sonnet|haiku|code)\b[^<\n]*)?\s*</im,
-  /^\s*co-authored-by:.*<noreply@anthropic\.com>/im,
-  // The robot footer, with an optional emoji or symbol first.
-  /^[^\w\n]*generated with \[?claude code/im,
+  // Only the AI names, with or without an email: "Claude", "claude[bot]", "Claude Code", "Claude Opus 5.5", "Claude 3.5 Sonnet", "Claude <Name> <version>".
+  /^[^\w\n]*co-authored-by:\s*claude(\[bot\])?(\s+((opus|sonnet|haiku|fable|code)\b|[a-z]+\s+\d|\d)[^<\n]*)?\s*(<|$)/im,
+  // The Anthropic noreply email in any trailer, such as Co-Authored-By or Signed-off-by.
+  /^[^\w\n]*[\w-]+-by:.*noreply@anthropic\.com/im,
+  // The robot footer, "with" or "by".
+  /^[^\w\n]*generated (with|by) \[?claude code/im,
 ];
 
 const file = process.argv[2];
@@ -17,12 +19,11 @@ if (!file) {
   process.exit(2);
 }
 
-// Keep only what git saves: drop the `git commit -v` diff below the scissors line and `#` comment lines.
+// Drop only the `git commit -v` diff below the scissors line.
+// Comment lines stay, because `-m`, `-F`, `--cleanup=verbatim` and other comment chars make git keep them.
 const message = readFileSync(file, 'utf8')
   .split(/^.*-{24} >8 -{24}.*$/m)[0]
-  .split(/\r?\n/)
-  .filter((line) => !line.startsWith('#'))
-  .join('\n');
+  .replace(/\r\n/g, '\n');
 
 if (AI_CREDIT.some((re) => re.test(message))) {
   console.error(
