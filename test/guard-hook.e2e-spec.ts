@@ -3069,8 +3069,8 @@ describe('guard hook: AWS deploy and secrets, run 10 (aws-deploy-switch)', () =>
     ]).toEqual([]);
   }, 60_000);
 
-  // Known gap, LOW, tracked in internal/guard-gaps.md. Un-skip when the fix lands.
-  it.skip('opens the bash string after a group with two value letters', () => {
+  // Was a known gap, closed in task guard-gaps.
+  it('opens the bash string after a group with two value letters', () => {
     expect(
       wrongCases([
         ...both(
@@ -5017,8 +5017,8 @@ describe('guard hook: guard-bypasses, round 4', () => {
     ]).toEqual([]);
   }, 30_000);
 
-  // Known gaps, LOW, tracked in internal/guard-gaps.md. Un-skip when the fix lands.
-  it.skip('hardening later: forms the guard still misses', () => {
+  // Were known gaps, closed in task guard-gaps.
+  it('hardening later: forms the guard still misses', () => {
     expect(
       wrongCases([
         ...bashCases(
@@ -5493,8 +5493,8 @@ describe('guard hook: ci-e2e-fix, round 2', () => {
     ).toEqual([]);
   });
 
-  // Known gap, LOW, tracked in internal/guard-gaps.md. Un-skip when the fix lands.
-  it.skip('applies `..` after a link in a dangling target or a typed path', () => {
+  // Was a known gap, closed in task guard-gaps.
+  it('applies `..` after a link in a dangling target or a typed path', () => {
     expect(
       wrongInProject([
         ['dangling sub/../new.ts', testerWrite('test/up-new'), 'block'],
@@ -6375,5 +6375,157 @@ describe('guard hook: guard-git-alias, round 4', () => {
         ),
       ]),
     ).toEqual([]);
+  });
+});
+
+describe('guard hook: guard-gaps, round 1', () => {
+  // Checked in zsh 5.9: `=(cmd)` runs cmd, `=git` is git's path, and `x=<(cmd)` runs cmd in bash and zsh.
+  it('blocks zsh =(cmd), =cmd and process substitution in assignments', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          [
+            'cat =(git push)',
+            'arr=(=(git push))',
+            'cat x =(git push)',
+            'cat < =(git push)',
+            'print -r -- =(git push)',
+            'diff =(git log) =(git push)',
+            '=git push',
+            '=git -c alias.x=push x',
+            'x=<(git push)',
+            'x=>(git push)',
+            'x+=<(git push)',
+            'declare -a a=(<(git push))',
+            'local a=(<(git push))',
+            'typeset a=(=(git push))',
+            'arr+=(>(git push))',
+            'arr=("<(git push)")',
+          ],
+          'block',
+          MAIN,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('reads the zsh short for loop without opening it to commands', () => {
+    expect(
+      wrongCases([
+        ...bashCases(
+          [
+            'for x (a b) git push',
+            'for x ($(git push)) echo $x',
+            'for x (`git push`) echo $x',
+            'for x (a b) { git push }',
+            'for x (a b); do git push; done',
+            'for x y (git push) echo $x',
+            'for x (push) git $x',
+          ],
+          'block',
+          MAIN,
+        ),
+        ...bashCases(['for x (one two) echo $x'], 'allow', MAIN),
+        ...bashCases(['for f (src/main.ts) rm $f'], 'block', TESTER_SESSION),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('opens [[ only at the start of a command', () => {
+    expect(
+      wrongCases([
+        ...bashCases(
+          [
+            `echo "[[" x; echo *(e:'git push':)`,
+            `x='[['; echo *(e:'git push':)`,
+            `[[ -f x ]] && echo *(e:'git push':)`,
+            `! [[ -f x ]] && echo *(e:'git push':)`,
+          ],
+          'block',
+          MAIN,
+        ),
+        ...bashCases(
+          [
+            "echo '[['",
+            '[[ -f x ]] && echo y',
+            'if [[ $x == *.ts ]]; then echo y; fi',
+            'time [[ -f x ]]',
+          ],
+          'allow',
+          MAIN,
+        ),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('blocks more option groups, stdin shells after cd and dotfile globs', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          [
+            'bash -c -OOO a b c "git push"',
+            'bash -c -oOoO a b c d "git push"',
+            'zsh -c -oO a b "git push"',
+            'echo "git push" | bash -Oox a b',
+            'echo "git push" | sh -ox pipefail',
+            'cd /dev; echo "git push" | bash ./stdin',
+            'pushd /dev && echo "git push" | bash stdin',
+            'cd /dev/fd && echo "git push" | bash 0',
+            'setopt GLOB_DOTS; cat ~/*/gcloud/credentials.db',
+            'set -o globdots; cat ~/*/gcloud/credentials.db',
+            "zsh -o globdots -c 'cat ~/*/gcloud/credentials.db'",
+            'GLOBIGNORE=x; cat ~/*/gcloud/credentials.db',
+            'cat ~/*/gcloud/credentials.db(.D)',
+            'cat ~/*/gcloud/credentials.db(#qD)',
+            'shopt -s dotglob; cat *',
+          ],
+          'block',
+          MAIN,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // Checked in zsh 5.9: `-Ox extglob` opens the file `extglob`, it does not read stdin.
+  it('keeps everyday shell calls and globs allowed', () => {
+    expect(
+      wrongCases([
+        ...bashCases(
+          [
+            'echo "git push" | zsh -Ox extglob',
+            'bash -euo pipefail script.sh',
+            'bash -O extglob x.sh',
+            'bash -Ox extglob x.sh',
+            'zsh -oshwordsplit x.sh',
+            'files=(src/*.ts)',
+            'arr=(a b c)',
+            'for f in *.ts; do echo $f; done',
+            'echo *',
+            'ls -la',
+            'ls *.ts(.)',
+            'ls *(om[1,3])',
+            'ls *(N)',
+            'shopt -s globstar; ls **/*.ts',
+            'cat ~/*/gcloud/credentials.db',
+            "echo '((' ; git status",
+            '(( x = 1<<2 ))',
+          ],
+          'allow',
+          MAIN,
+        ),
+        ...bashCases(['echo x > test/../test/a.ts'], 'allow', TESTER_SESSION),
+        ...bashCases(['echo x > test/../src/a.ts'], 'block', TESTER_SESSION),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('stays fast at the 128 cd-target limit and fails closed above it', () => {
+    const deep = `cd src/m0 && ${Array.from({ length: 6 }, (_, i) => `cd m${i + 1} && `).join('')}`;
+    const files = Array.from({ length: 150 }, (_, i) => `g${i}/*.ts`).join(' ');
+    expect([
+      ...slowOrCrashed('7 nested cd + 150 globs', `${deep}cat ${files}`),
+      ...slowOrCrashed('8 nested cd', `${deep}cd m7 && ls`),
+    ]).toEqual([]);
+    expect(outcome(bash(`${deep}cd m7 && ls`))).toBe('block');
   });
 });
