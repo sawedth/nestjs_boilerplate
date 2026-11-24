@@ -3069,8 +3069,7 @@ describe('guard hook: AWS deploy and secrets, run 10 (aws-deploy-switch)', () =>
     ]).toEqual([]);
   }, 60_000);
 
-  // Known gap, LOW. Checked on bash 3.2: each value letter takes its own word.
-  // Un-skip when the fix lands.
+  // Known gap, LOW, tracked in internal/guard-gaps.md. Un-skip when the fix lands.
   it.skip('opens the bash string after a group with two value letters', () => {
     expect(
       wrongCases([
@@ -5018,8 +5017,7 @@ describe('guard hook: guard-bypasses, round 4', () => {
     ]).toEqual([]);
   }, 30_000);
 
-  // Known gaps, LOW: exotic forms the guard still misses.
-  // Un-skip when the fix lands.
+  // Known gaps, LOW, tracked in internal/guard-gaps.md. Un-skip when the fix lands.
   it.skip('hardening later: forms the guard still misses', () => {
     expect(
       wrongCases([
@@ -5495,8 +5493,7 @@ describe('guard hook: ci-e2e-fix, round 2', () => {
     ).toEqual([]);
   });
 
-  // LOW, also in the round 1 guard: `resolve()` still reads `..` as text here. See tasks/todo/guard-dotdot-after-link.md.
-  // Un-skip when the fix lands.
+  // Known gap, LOW, tracked in internal/guard-gaps.md. Un-skip when the fix lands.
   it.skip('applies `..` after a link in a dangling target or a typed path', () => {
     expect(
       wrongInProject([
@@ -5506,6 +5503,876 @@ describe('guard hook: ci-e2e-fix, round 2', () => {
           bash(`echo x > ${at('test', 'sub')}/../main.ts`, TESTER_SESSION),
           'block',
         ],
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('guard hook: boilerplate-low-fixes, round 1', () => {
+  it('lets the tester read stashes', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          [
+            'git stash list',
+            'git stash show',
+            'git stash show -p',
+            'git stash show -p stash@{1}',
+            'git stash list --stat',
+            'git -C test stash list',
+            'git --no-pager stash show -p',
+            'git stash list && git stash show -p',
+            'git stash show -p --output=/tmp/stash.diff',
+          ],
+          'allow',
+          TESTER_SESSION,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('blocks every tester stash form that changes files', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          [
+            'git stash',
+            'git stash pop',
+            'git stash apply',
+            'git stash drop',
+            'git stash clear',
+            'git stash push -m x',
+            'git stash save x',
+            'git stash branch b',
+            'git stash store abc',
+            'git stash -p',
+            'git stash -u',
+            'git stash --include-untracked',
+            'git stash -- src/main.ts',
+            'git -c core.x=1 stash pop',
+            'git -C . stash apply',
+            'git stash list; git stash pop',
+            'git stash list && git stash apply',
+            'echo "$(git stash pop)"',
+            'bash -c "git stash pop"',
+          ],
+          'block',
+          TESTER_SESSION,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('blocks a tester git --output into app code', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          [
+            'git diff --output=src/x',
+            'git diff --output src/x',
+            'git log -p --output=src/x',
+            'git show --output=src/x',
+            'git stash show -p --output=src/x',
+            'git stash list -p --output=src/x',
+            'git diff --output=package.json',
+            'git diff --output=$X',
+            'cd test && git diff --output=../src/x',
+            'git archive --output=src/a.tar HEAD',
+          ],
+          'block',
+          TESTER_SESSION,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('lets a tester git --output write outside app code', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          [
+            'git diff --output=/tmp/x',
+            'git diff --output=$TMPDIR/x',
+            'git diff --output=~/x',
+            'git diff --output=test/x.diff',
+            'git diff --output=tasks/test-logs/x.md',
+            'git diff --output=dist/x',
+            'git diff --output-indicator-new=+ HEAD',
+            'git diff --stat',
+          ],
+          'allow',
+          TESTER_SESSION,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // Checked on git 2.50: the last --output wins, and -C moves the base of a relative path.
+  it('blocks --output forms that hide the app path', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          [
+            'git diff --output=/tmp/a --output=src/x',
+            'git diff --output /tmp/a --output src/x',
+            'git -C test diff --output=../src/x',
+            'git -C test stash show -p --output=../src/x',
+          ],
+          'block',
+          TESTER_SESSION,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // Checked on git 2.50: both write files into src/, like `git archive --output`.
+  it('blocks the short git output flags into app code', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          [
+            'git archive -o src/a.tar HEAD',
+            'git format-patch -o src HEAD~1',
+            'git format-patch --output-directory=src HEAD~1',
+          ],
+          'block',
+          TESTER_SESSION,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('still allows stash for the coder', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          ['git stash', 'git stash pop', 'git diff --output=src/x'],
+          'allow',
+          MAIN,
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('guard hook: boilerplate-low-fixes, round 2', () => {
+  // Checked on git 2.50: these groups write into src/, while -vo and -So take "o" as the value.
+  it('blocks format-patch and archive -o groups into app code', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          [
+            'git format-patch -ko src -1',
+            'git format-patch -no src -1',
+            'git format-patch -po src -1',
+            'git format-patch -qo src -1',
+            'git format-patch -so src -1',
+            'git format-patch -No src -1',
+            'git format-patch -kosrc -1',
+            'git format-patch -1 -o src',
+            'git archive -osrc/a.tar HEAD',
+            'git archive HEAD -o src/a.tar',
+          ],
+          'block',
+          TESTER_SESSION,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('blocks --output prefixes and stacked -C folders into app code', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          [
+            'git diff --out=src/x',
+            'git diff --o src/x',
+            'git format-patch --output-d=src -1',
+            'git format-patch --output-directory src -1',
+            'git -C test -C .. diff --output=src/x',
+            `git -C /tmp diff --output=..${ROOT}/src/x`,
+            `git -C ~ diff --output=${ROOT.replace(`${homedir()}/`, '')}/src/x`,
+            'git -C $X diff --output=y',
+            'git -C test -c a.b=c diff --output=../src/x',
+            'git -c a.b=c -C test diff --output=../src/x',
+            'git --git-dir=.git -C test diff --output=../src/x',
+            'git -C test -- diff --output=../src/x',
+            'cd test && git -C .. diff --output=src/x',
+            `cd /tmp && git -C ${ROOT} diff --output=src/x`,
+          ],
+          'block',
+          TESTER_SESSION,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('lets git outputs outside app code and look-alike flags through', () => {
+    expect(
+      wrongCases(
+        bashCases(
+          [
+            'git format-patch -vo src -1',
+            'git format-patch -So src -1',
+            'git format-patch -o /tmp/x -1',
+            'git archive -o /tmp/a.tar HEAD',
+            'git -C /tmp -C x diff --output=y',
+            'git -C src diff --output=../test/x.diff',
+            'git -C test diff --output=x.diff',
+            'git -C tasks diff --output=test-logs/x.md',
+            'git diff --output-indicator-new=+ HEAD',
+            'git grep -o foo',
+            'git grep -o foo src',
+            'git log -o',
+          ],
+          'allow',
+          TESTER_SESSION,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // Checked on git 2.50: --config-env and --attr-source also take their value as the next word.
+  it('skips the value of --config-env and --attr-source', () => {
+    expect(
+      wrongCases([
+        ...bashCases(
+          [
+            'git --config-env core.x=HOME push',
+            'git --attr-source HEAD push',
+            'git --attr-source HEAD commit -m x',
+          ],
+          'block',
+          MAIN,
+        ),
+        ...bashCases(
+          [
+            'git --config-env core.x=HOME stash pop',
+            'git --attr-source HEAD stash pop',
+            'git --config-env core.x=HOME checkout -- src/main.ts',
+            'git --config-env core.x=HOME -C test diff --output=../src/x',
+            'git --attr-source HEAD -C test diff --output=../src/x',
+          ],
+          'block',
+          TESTER_SESSION,
+        ),
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('guard hook: boilerplate-low-fixes, round 3', () => {
+  it('blocks push and tester writes behind --shallow-file and --super-prefix', () => {
+    expect(
+      wrongCases([
+        ...bashCases(
+          ['git --shallow-file x push', 'git --super-prefix x push'],
+          'block',
+          MAIN,
+        ),
+        ...bashCases(
+          [
+            'git --shallow-file x push',
+            'git --shallow-file x stash pop',
+            'git --shallow-file x -C test diff --output=../src/x',
+            'git --super-prefix x checkout -- src/main.ts',
+          ],
+          'block',
+          TESTER_SESSION,
+        ),
+      ]),
+    ).toEqual([]);
+  });
+
+  // guard-git-alias: --config-env now takes only display keys, so these use color.ui.
+  it('still allows reads after a global option with a value', () => {
+    const reads = [
+      'git --config-env color.ui=HOME log',
+      'git --config-env=color.ui=HOME log',
+      'git --attr-source HEAD diff',
+      'git --shallow-file x log',
+      'git --config-env color.ui=HOME status',
+      'git -C test --config-env color.ui=HOME --attr-source HEAD log --oneline',
+    ];
+    expect(
+      wrongCases([
+        ...bashCases(reads, 'allow', MAIN),
+        ...bashCases(
+          [
+            ...reads,
+            'git --config-env color.ui=HOME stash list',
+            'git --attr-source HEAD stash show -p',
+            'git --config-env color.ui=HOME -C test diff --output=x.diff',
+          ],
+          'allow',
+          TESTER_SESSION,
+        ),
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('guard hook: guard-git-alias, round 1', () => {
+  const both = (commands: string[], expected: Expect): Case[] => [
+    ...bashCases(commands, expected, MAIN),
+    ...bashCases(commands, expected, TESTER_SESSION),
+  ];
+
+  it('blocks the alias and config forms from the task notes', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'git -c alias.x=push x',
+            "git -c alias.x='!git push' x",
+            'git -c alias.x=commit x -m y',
+            'git --config-env=alias.x=V x',
+            'git --config-env alias.x=V x',
+            'git config alias.x push',
+            'git x',
+            'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=push git x',
+            "git -c core.pager='git push' log",
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('blocks unknown subcommands, unsafe -c keys and --exec-path=', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'git ci -m x',
+            'git lfs ls-files',
+            'git Push',
+            'git -c Alias.X=push log',
+            "git -c CORE.PAGER='git push' log",
+            'git -c core.Pager=cat log',
+            'git -c core.fsmonitor=x status',
+            'git -c core.hooksPath=/tmp/h status',
+            'git -c core.sshCommand=x fetch',
+            'git -c diff.external=x diff',
+            'git -c diff.EXTERNAL=x diff',
+            'git -c diff.x.textconv=cmd diff',
+            'git -c include.path=/tmp/c log',
+            'git -c includeIf.onbranch:main.path=/tmp/c log',
+            'git -c protocol.ext.allow=always ls-remote ext::x',
+            'git --exec-path=/tmp log',
+            'git send-pack origin HEAD',
+            'git http-push x',
+            '/usr/bin/git -c alias.x=push x',
+            '\\git -c alias.x=push x',
+            '"git" x',
+            "bash -c 'git -c alias.x=push x'",
+            "eval 'git -c alias.x=push x'",
+            'echo x | xargs git -c alias.x=push x',
+            'find . -maxdepth 0 -exec git -c alias.x=push x \\;',
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('blocks every git config write and allows the reads', () => {
+    expect(
+      wrongCases([
+        ...both(
+          [
+            'git config user.name Bob',
+            'git config user.name ""',
+            'git config --global alias.x push',
+            'git config set alias.x push',
+            'git config -ze',
+            'git config -e',
+            'git config --edit',
+            'git config --add alias.x push',
+            'git config --unset alias.x',
+            'git config --unset-all alias.x',
+            'git config --remove-section alias',
+            'git config --rename-section a b',
+            'git config unset alias.x',
+            'git config edit',
+            'git config --comment --get alias.x push',
+            'git config -f /tmp/x alias.x push',
+            'git config --file=/tmp/x alias.x push',
+            'git config -- alias.x push',
+            'git -c color.ui=never config alias.x push',
+          ],
+          'block',
+        ),
+        ...both(
+          [
+            'git config --get user.name',
+            'git config user.name',
+            'git config get alias.x',
+            'git config list',
+            'git config --list --show-origin',
+            'git config -l',
+            'git config --get-urlmatch http.proxy https://x',
+            'git config --get-regexp alias',
+            'git config --get-color color.x red',
+            'git config --type=bool --get core.bare',
+            'git config alias.x push --get',
+            'git config user.name || echo none',
+          ],
+          'allow',
+        ),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('blocks git env vars that load config or run a command', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            "GIT_PAGER='git push' git log",
+            "GIT_PAGER='cat; git push' git log",
+            "GIT_PAGER='less -R; git push' git log",
+            "GIT_PAGER='less +!git\\ push' git log",
+            'EDITOR=vim git log',
+            'GIT_SSH_COMMAND=x git fetch',
+            'GIT_EXTERNAL_DIFF=x git diff',
+            'GIT_EXEC_PATH=/tmp git log',
+            'GIT_TEMPLATE_DIR=/tmp/t git init /tmp/x',
+            'GIT_CONFIG_GLOBAL=/tmp/c git log',
+            `GIT_CONFIG_PARAMETERS="'alias.x=push'" git x`,
+            "env GIT_PAGER='git push' git log",
+            "env -i GIT_PAGER='git push' git log",
+            "/usr/bin/env GIT_PAGER='git push' git log",
+            'env -S "GIT_PAGER=x git log"',
+            'command env GIT_PAGER=x git log',
+            'timeout 5 env GIT_PAGER=x git log',
+            "export GIT_PAGER='git push'",
+            'export -- GIT_EXTERNAL_DIFF=x',
+            'declare -x GIT_EXTERNAL_DIFF=x',
+            'typeset -x GIT_EXTERNAL_DIFF=x',
+            'readonly GIT_EXTERNAL_DIFF=x',
+            'local GIT_EXTERNAL_DIFF=x',
+            'GIT_EXTERNAL_DIFF=x; export GIT_EXTERNAL_DIFF; git diff',
+            "export $'GIT_EXTERNAL_DIFF'=x",
+            'export "GIT_EXTERNAL_DIFF"=x',
+            'eval "GIT_EXTERNAL_DIFF=x git diff"',
+            'sh -c "GIT_EXTERNAL_DIFF=x git diff"',
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('allows pagers and editors that only print, and common git reads', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'PAGER=cat git log',
+            'GIT_PAGER=cat git log',
+            'GIT_PAGER= git log',
+            "GIT_PAGER='less -R' git log",
+            'GIT_PAGER="less -FRX" git log',
+            "PAGER='more -s' git log",
+            'GIT_EDITOR=true git log',
+            'GIT_EDITOR=: git log',
+            'GIT_CONFIG_NOSYSTEM=1 git log',
+            'export GIT_PAGER=cat',
+            'git log',
+            'git diff',
+            'git status',
+            'git show HEAD',
+            'git grep foo',
+            'git branch -a',
+            'git worktree list',
+            'git --no-pager log',
+            'git -P log --oneline',
+            'git -c color.ui=never log',
+            'git -c core.quotepath=false status',
+            'git -c core.abbrev=12 log',
+            'git -c log.showSignature=false log',
+            'git -c diff.noprefix=true diff',
+            'git submodule status',
+            'git rev-parse --show-toplevel',
+            'git ls-files',
+            'git describe --tags',
+            'git remote -v',
+            'git fetch',
+            'git var GIT_EDITOR',
+            'git help config',
+            'git version',
+            'git --version',
+            'git --exec-path',
+            'git cat-file -p HEAD',
+            'git shortlog -sn',
+            'git reflog',
+            'git log --format=%H -1',
+            'git -C test log',
+            'git check-ignore -v x',
+            'git log 2>/dev/null',
+            'git status 2>&1 | head',
+            'git config --get user.name 2>/dev/null',
+          ],
+          'allow',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // Checked on git 2.50: for-each-repo runs `git -C <each path in the key> <args>`, and -c may set a display key.
+  it('blocks for-each-repo, which runs any git subcommand', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'git -c color.foo=. for-each-repo --config=color.foo push',
+            'git -c safe.directory=. for-each-repo --config=safe.directory push',
+            'git for-each-repo --config=maintenance.repo push',
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // Checked on git 2.50: `--comm` is `--comment` and takes `--get` as its value, so alias.x is set.
+  it('blocks git config writes behind an abbreviated option', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'git config --comm --get alias.x push',
+            'git config --comme --get alias.x push',
+            'git config --unset-a alias.x',
+            'git config --rem alias',
+            'git config --ed',
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // Checked on git 2.50: each of these ran the given command.
+  it('blocks git options and subcommands that run a given command', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            "git ls-remote --upload-pack='git push origin HEAD; git-upload-pack' .",
+            "git fetch --upload-pack='x' .",
+            "git clone -u 'x' . /tmp/c",
+            'git clone --template=/tmp/tpl . /tmp/c',
+            'git clone -c core.hooksPath=/tmp/h . /tmp/c',
+            'git clone --config core.fsmonitor=x . /tmp/c',
+            'git init --template=/tmp/tpl /tmp/c',
+            "git archive --remote=. --exec='x' HEAD",
+            "git fetch-pack --exec='x' .",
+            "git difftool -y -x 'git push' HEAD~1",
+            "git difftool -y --extcmd='git push' HEAD~1",
+            'git bisect run git push',
+            "git bisect run sh -c 'git push'",
+            "git submodule foreach 'git push'",
+            "git filter-branch --msg-filter 'git push; cat' HEAD",
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // Checked in bash and zsh: brace expansion turns one export word into GIT_EXTERNAL_DIFF=... .
+  it('blocks git env vars set through brace expansion', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'export GIT_EXTERNAL_{DIFF=/tmp/x.sh,Y=1}; git diff',
+            'export GIT_CONFIG_{COUNT=1,KEY_0=diff.external,VALUE_0=/tmp/x.sh}; git diff',
+            'declare -x GIT_{PAGER,X}=x',
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // git's exec path has git-push as a link to git, which runs push from its own name.
+  it('blocks the dashed git binaries like git-push', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'git-push origin main',
+            '/Library/Developer/CommandLineTools/usr/libexec/git-core/git-push origin main',
+            '/usr/lib/git-core/git-commit -m x',
+            '/usr/lib/git-core/git-send-pack origin HEAD',
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // GIT_CONFIG_GLOBAL is blocked; HOME and XDG_CONFIG_HOME load a global config the same way.
+  it('blocks HOME and XDG_CONFIG_HOME in front of git', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'HOME=/tmp/h git status',
+            'XDG_CONFIG_HOME=/tmp/x git log',
+            'env HOME=/tmp/h git status',
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('does not count a redirect as a git config value or a subcommand', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'git config user.name 2>/dev/null',
+            'git config user.email > /tmp/e',
+            'git --exec-path 2>/dev/null',
+            'git --list-cmds=builtins,main 2>/dev/null',
+          ],
+          'allow',
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('guard hook: guard-git-alias, round 2', () => {
+  const both = (commands: string[], expected: Expect): Case[] => [
+    ...bashCases(commands, expected, MAIN),
+    ...bashCases(commands, expected, TESTER_SESSION),
+  ];
+
+  it('blocks the prefix and short-group forms of the runner options', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'git config --conf x',
+            "git ls-remote --upl='x' .",
+            'git fetch --upl=x .',
+            'git clone --temp=/tmp/t . /tmp/c',
+            'git clone --conf core.fsmonitor=x . /tmp/c',
+            'git clone --con core.fsmonitor=x . /tmp/c',
+            'git clone -qu x . /tmp/c',
+            'git clone -qc core.fsmonitor=x . /tmp/c',
+            'git init --temp=/tmp/t /tmp/c',
+            'git archive --remote=. --exe=x HEAD',
+            "git difftool -yx 'git push' HEAD~1",
+            "git difftool --extc='git push'",
+            "git submodule --quiet foreach 'git push'",
+            'git send-email x.patch',
+            'git imap-send',
+            "git submodule--helper foreach 'git push'",
+            'GIT_DIFFTOOL_EXTCMD=x git difftool',
+            'env GIT_EXTERNAL_{DIFF=/tmp/x.sh,Y=1} git diff',
+            'typeset -n r=GIT_EXTERNAL_DIFF',
+            'git credential fill',
+            'git credential-store get',
+            'git-credential-osxkeychain get',
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('reads a git-<sub> binary as git <sub> in both sessions', () => {
+    expect(
+      wrongCases([
+        ...both(
+          ['git-push origin main', '/usr/lib/git-core/git-commit -m x'],
+          'block',
+        ),
+        ...both(['git-log --oneline', '/usr/lib/git-core/git-status'], 'allow'),
+        ...bashCases(
+          [
+            'git-checkout -- src/main.ts',
+            'git-stash pop',
+            'git-diff --output=src/x',
+            '/usr/lib/git-core/git-restore src/main.ts',
+          ],
+          'block',
+          TESTER_SESSION,
+        ),
+        ...bashCases(['git-stash list'], 'allow', TESTER_SESSION),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('lets the look-alike options and plain reads through', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'git status',
+            'git log',
+            'git diff',
+            'git branch',
+            'git submodule',
+            'git bisect',
+            'git bisect log',
+            'git log --exclude=refs/x --all',
+            'git log --reverse',
+            'git log --until=yesterday',
+            'git log --text',
+            'git diff --exit-code',
+            'git diff --ext-diff',
+            'git add -u',
+            'git branch -u origin/main',
+            'git fetch -u',
+            'git fetch --recurse-submodules',
+            'git grep -e foo',
+            'git status -u',
+            'git status --untracked-files=no',
+            'git ls-files --recurse-submodules',
+            'git difftool --tool-help',
+            'git config --type bool x',
+            'git config -f /tmp/x --get x',
+            'git config -z -l',
+            'git config -lz',
+            'git config --null -l',
+            'git config --name-only -l',
+            'git config --show-origin --get user.name',
+            'git config --global user.name',
+            'git config --no-includes --get x',
+            'git config --get-all x',
+            'git config get --all x',
+            'git config --list --global',
+            'git config --get-colorbool color.diff',
+            'export PATH=$PATH:/x',
+            'export FOO="${BAR}"',
+            'local -a arr',
+            'declare -A m',
+          ],
+          'allow',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // Checked on git 2.50: both ran the given command (remote-ext on "connect", daemon on a client call).
+  it('blocks git remote-ext and git daemon --access-hook', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            "git remote-ext . 'git push'",
+            'git-remote-ext . x',
+            'git daemon --access-hook=/tmp/h.sh --export-all .',
+            'git daemon --acc=/tmp/h.sh .',
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('guard hook: guard-git-alias, round 3', () => {
+  const both = (commands: string[], expected: Expect): Case[] => [
+    ...bashCases(commands, expected, MAIN),
+    ...bashCases(commands, expected, TESTER_SESSION),
+  ];
+
+  it('still blocks every runner form with the per-subcommand map', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'git clone --exec=x . /tmp/c',
+            'git ls-remote -u x .',
+            'git ls-remote --exec=x .',
+            'git fetch-pack --upload-pack=x .',
+            'git daemon',
+            'git daemon --export-all .',
+            'git-daemon --export-all .',
+            '/usr/lib/git-core/git-daemon --access-hook=x .',
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('lets runner look-alikes through in other subcommands', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'git checkout-index --temp -a',
+            'git log --e',
+            'git log --temp',
+            'git log --conf',
+            'git rev-list --exclude=x --all',
+            'git fetch --update-head-ok',
+            'git ls-remote --heads .',
+            'git clone --quiet . /tmp/c',
+            'git clone --branch main . /tmp/c',
+            'git init /tmp/c',
+            'git archive --format=tar HEAD',
+            'git remote-fd 3',
+          ],
+          'allow',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  // Checked on git 2.50: init-db is init, and a hook from its template ran on a later `git add`.
+  it('blocks --template on init-db like on init', () => {
+    expect(
+      wrongCases(
+        both(
+          [
+            'git init-db --template=/tmp/t /tmp/c',
+            'git init-db --temp=/tmp/t /tmp/c',
+          ],
+          'block',
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('guard hook: guard-git-alias, round 4', () => {
+  const both = (commands: string[], expected: Expect): Case[] => [
+    ...bashCases(commands, expected, MAIN),
+    ...bashCases(commands, expected, TESTER_SESSION),
+  ];
+
+  it('blocks init-db --template in every form and lets plain init-db through', () => {
+    expect(
+      wrongCases([
+        ...both(
+          [
+            'git init-db --template /tmp/t /tmp/c',
+            'git init-db --temp /tmp/t /tmp/c',
+          ],
+          'block',
+        ),
+        ...both(
+          [
+            'git init-db',
+            'git init-db /tmp/c',
+            'git init-db -q --bare /tmp/c',
+            'git stage x',
+            'git annotate x',
+            'git fsck-objects',
+          ],
+          'allow',
+        ),
       ]),
     ).toEqual([]);
   });

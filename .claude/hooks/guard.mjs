@@ -202,12 +202,17 @@ const SEARCH_VALUE_FLAGS = new Set([
   '--exclude',
   '--exclude-dir',
 ]);
+// Git options before the subcommand that take the next word as their value. `--super-prefix` did so before git 2.41.
 const GIT_VALUE_FLAGS = new Set([
   '-C',
   '-c',
   '--git-dir',
   '--work-tree',
   '--namespace',
+  '--config-env',
+  '--attr-source',
+  '--shallow-file',
+  '--super-prefix',
 ]);
 const GIT_BLOCKED = new Set([
   'commit',
@@ -220,6 +225,124 @@ const GIT_BLOCKED = new Set([
   'clean',
   'am',
   'subtree',
+  // Plumbing that pushes like `git push`.
+  'send-pack',
+  'http-push',
+]);
+// Git's own commands (git 2.50 builtins and scripts). Any other subcommand may be an alias or an add-on that runs anything.
+const GIT_COMMANDS = new Set(
+  `add am annotate apply archive backfill bisect blame branch bugreport bundle cat-file check-attr
+  check-ignore check-mailmap check-ref-format checkout checkout--worker checkout-index cherry
+  cherry-pick clean clone column commit commit-graph commit-tree config count-objects credential
+  credential-cache credential-cache--daemon credential-osxkeychain credential-store daemon describe
+  diagnose diff diff-files diff-index diff-pairs diff-tree difftool difftool--helper fast-export
+  fast-import fetch fetch-pack filter-branch fmt-merge-msg for-each-ref for-each-repo format-patch
+  fsck fsck-objects fsmonitor--daemon gc get-tar-commit-id grep gui--askpass hash-object help hook
+  http-backend http-fetch http-push imap-send index-pack init init-db interpret-trailers log
+  ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge merge-base merge-file merge-index
+  merge-octopus merge-one-file merge-ours merge-recursive merge-recursive-ours merge-recursive-theirs
+  merge-resolve merge-subtree merge-tree mergetool mktag mktree multi-pack-index mv name-rev notes
+  p4 pack-objects pack-redundant pack-refs patch-id pickaxe prune prune-packed pull push quiltimport
+  range-diff read-tree rebase receive-pack reflog refs remote remote-ext remote-fd remote-ftp
+  remote-ftps remote-http remote-https repack replace replay request-pull rerere reset restore
+  rev-list rev-parse revert rm send-email send-pack sh-i18n--envsubst shell shortlog show
+  show-branch show-index show-ref sparse-checkout stage stash status stripspace submodule
+  submodule--helper subtree switch symbolic-ref tag unpack-file unpack-objects update-index
+  update-ref update-server-info upload-archive upload-archive--writer upload-pack var verify-commit
+  verify-pack verify-tag version web--browse whatchanged worktree write-tree`
+    .split(/\s+/)
+    // Helpers like `submodule--helper` are internal, and some run a given command.
+    .filter((command) => !command.includes('--')),
+);
+// `-c` and `--config-env` keys that only change what git prints. Many others run a command or load more config.
+const GIT_DISPLAY_CONFIG =
+  /^(color\..+|(advice|column|status|pretty|grep|blame|i18n|log|versionsort)\.[^.]+|diff\.(?!(external|tool|guitool)$)[^.]+|core\.(quotepath|abbrev|autocrlf|safecrlf|eol|filemode|ignorecase|precomposeunicode|whitespace)|safe\.directory|init\.defaultbranch|user\.(name|email)|(branch|tag)\.sort)$/i;
+// Every long option of `git config` (git 2.50). Git also takes a unique prefix, so `--comm` is `--comment`.
+const GIT_CONFIG_OPTIONS =
+  `global system local worktree file blob get get-all get-regexp get-urlmatch
+  replace-all add unset unset-all rename-section remove-section list edit get-color get-colorbool null
+  name-only show-origin show-scope show-names type bool int bool-or-int bool-or-str path expiry-date
+  default comment fixed-value includes all regexp value url append`.split(
+    /\s+/,
+  );
+// `git config` long options that take the next word as their value.
+const GIT_CONFIG_VALUE_OPTIONS = new Set([
+  'file',
+  'blob',
+  'type',
+  'default',
+  'comment',
+  'value',
+  'url',
+]);
+// `git config` actions that only print.
+const GIT_CONFIG_READS = new Set([
+  'get',
+  'get-all',
+  'get-regexp',
+  'get-urlmatch',
+  'get-color',
+  'get-colorbool',
+  'list',
+]);
+// `git config` actions that write.
+const GIT_CONFIG_WRITES = new Set([
+  'add',
+  'replace-all',
+  'unset',
+  'unset-all',
+  'rename-section',
+  'remove-section',
+  'edit',
+]);
+// Git subcommands that run a command you give them, rewrite history or send data out.
+const GIT_RUNNERS = new Set([
+  'for-each-repo',
+  'filter-branch',
+  'send-email',
+  'imap-send',
+  // `remote-ext` runs the command it is given; `daemon` serves the repo and runs `--access-hook`.
+  'remote-ext',
+  'daemon',
+]);
+// Actions that run a command you give them: `git bisect run`, `git submodule foreach`.
+const GIT_RUNNER_ACTIONS = new Map([
+  ['bisect', 'run'],
+  ['submodule', 'foreach'],
+]);
+// Options that run a command or load hooks, per subcommand. Long ones also as a unique prefix (`--upl`), letters also in a group (`-qu`).
+// `--exec` is the older name of `--upload-pack`.
+const GIT_RUNNER_OPTIONS = new Map([
+  [
+    'clone',
+    {
+      long: ['--upload-pack', '--exec', '--template', '--config'],
+      short: 'uc',
+    },
+  ],
+  ['init', { long: ['--template'], short: '' }],
+  // `init-db` is the old name of `init`.
+  ['init-db', { long: ['--template'], short: '' }],
+  ['fetch', { long: ['--upload-pack', '--exec'], short: '' }],
+  ['ls-remote', { long: ['--upload-pack', '--exec'], short: 'u' }],
+  ['fetch-pack', { long: ['--upload-pack', '--exec'], short: '' }],
+  ['archive', { long: ['--exec'], short: '' }],
+  ['difftool', { long: ['--extcmd'], short: 'x' }],
+]);
+// Env vars that make git load other config or run a command. `HOME` and `XDG_CONFIG_HOME` move the global config.
+const GIT_ENV =
+  /^(GIT_CONFIG(_GLOBAL|_SYSTEM|_COUNT|_PARAMETERS|_KEY_\d+|_VALUE_\d+)?|GIT_(PAGER|EDITOR|SEQUENCE_EDITOR|SSH|SSH_COMMAND|ASKPASS|EXTERNAL_DIFF|DIFFTOOL_EXTCMD|EXEC_PATH|PROXY_COMMAND|TEMPLATE_DIR)|PAGER|EDITOR|VISUAL|SSH_ASKPASS|HOME|XDG_CONFIG_HOME)$/;
+// A pager or editor that only prints or does nothing is fine: `PAGER=cat`, `GIT_EDITOR=true`.
+const VIEWER_ENV =
+  /^(GIT_PAGER|PAGER|GIT_EDITOR|GIT_SEQUENCE_EDITOR|EDITOR|VISUAL)$/;
+const SAFE_VIEWER = /^((cat|less|more)( -[\w-]+)*|true|:)?$/;
+// Shell builtins that set variables for later commands.
+const EXPORTERS = new Set([
+  'export',
+  'declare',
+  'typeset',
+  'readonly',
+  'local',
 ]);
 // Git subcommands that change files in the working tree (blocked for the tester).
 const GIT_FILE_WRITES = new Set([
@@ -230,6 +353,15 @@ const GIT_FILE_WRITES = new Set([
   'reset',
   'mv',
   'rm',
+]);
+// `git stash` actions that only read, so the tester may run them.
+const GIT_STASH_READS = new Set(['list', 'show']);
+// Long options that name a file or folder git writes. Git also takes a unique prefix, like `--out`.
+const GIT_OUTPUT_FLAGS = ['--output', '--output-directory'];
+// Subcommands where `-o` names the output, with the short options that take the rest of a group as their value.
+const GIT_SHORT_OUTPUT = new Map([
+  ['archive', new Set()],
+  ['format-patch', new Set('vSGOIlUMCBX')],
 ]);
 const TERRAFORMS = new Set(['terraform', 'tofu', 'terragrunt']);
 const TERRAFORM_BLOCKED = new Set([
@@ -403,6 +535,12 @@ const NO_GITHUB_WRITE =
   'GitHub writes (PRs, workflow runs, releases) are for the user.';
 const NO_DEPLOY =
   'Never deploy or publish. People deploy with Terraform and the deploy workflow.';
+const NO_GIT_CONFIG =
+  "Git aliases and config can run any command, so they are for the user. Use only git's own subcommands, no `git config` writes and no `--exec-path=`, and `-c` only for display keys like color.* or core.quotepath.";
+const NO_GIT_RUNS =
+  'This git subcommand or option runs a command you give it, or sends data out: for-each-repo, filter-branch, send-email, remote-ext, daemon, bisect run, submodule foreach, --upload-pack, --exec, --template, clone -c, difftool -x. Run the command yourself, or ask the user.';
+const NO_GIT_ENV =
+  'Git env vars that load config or run a command (GIT_CONFIG_*, GIT_PAGER, GIT_EDITOR, GIT_SSH_COMMAND, GIT_EXEC_PATH and similar) are for the user. A pager or editor that only prints is fine: PAGER=cat, GIT_EDITOR=true.';
 const NO_AWS_WRITE =
   'Only read-only AWS CLI calls (describe-*, list-*, get-*, wait) are allowed. Cloud changes are for people.';
 const NO_TESTS =
@@ -878,6 +1016,9 @@ function openCommand(words, depth, globWords) {
     );
   }
   const real = unwrap(words);
+  // `export GIT_PAGER=...` sets the env of every later command.
+  if (EXPORTERS.has(commandName(real[0])) && exportsGitEnv(real.slice(1)))
+    block(NO_GIT_ENV);
   if (readsCodeFromStdin(words, real)) block(NO_PIPED_SHELL);
   // `find -exec git push \;` runs a command of its own.
   if (commandName(real[0]) === 'find') {
@@ -1325,6 +1466,126 @@ function collectSubstitutions(text, nested, depth = 0) {
   }
 }
 
+/** True for `NAME=value` that makes git load other config or run a command. */
+function setsGitEnv(word) {
+  const match = /^(\w+)(\[[^\]]*\])?\+?=(.*)$/s.exec(word);
+  if (!match || !GIT_ENV.test(match[1])) return false;
+  return !(VIEWER_ENV.test(match[1]) && SAFE_VIEWER.test(match[3]));
+}
+
+/** NO_GIT_CONFIG when git runs an alias or add-on, writes config, or gets a `-c` key that is not for display. */
+function gitConfigRule(words, sub, args) {
+  for (let i = 1; i < words.length && words[i].startsWith('-'); i += 1) {
+    const word = words[i];
+    let setting = null;
+    if (word === '-c' || word === '--config-env') setting = words[++i] ?? '';
+    else if (word.startsWith('--config-env='))
+      setting = word.slice('--config-env='.length);
+    else if (word.startsWith('--exec-path=')) return NO_GIT_CONFIG;
+    else if (GIT_VALUE_FLAGS.has(word)) i += 1;
+    if (setting !== null && !GIT_DISPLAY_CONFIG.test(setting.split('=')[0]))
+      return NO_GIT_CONFIG;
+  }
+  if (sub && !GIT_COMMANDS.has(sub)) return NO_GIT_CONFIG;
+  if (sub === 'config' && writesGitConfig(args)) return NO_GIT_CONFIG;
+  return null;
+}
+
+/** The `git config` option a long name means: itself, or the one option it is a unique prefix of. Null when unknown. */
+function gitConfigOption(name) {
+  if (GIT_CONFIG_OPTIONS.includes(name)) return name;
+  const matches = GIT_CONFIG_OPTIONS.filter((option) =>
+    option.startsWith(name),
+  );
+  return matches.length === 1 ? matches[0] : null;
+}
+
+/** True unless `git config` only reads: a read action, or the old form with one name and no value. Unknown options count as writes. */
+function writesGitConfig(args) {
+  const positional = [];
+  let reads = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i];
+    if (word === '--') {
+      positional.push(...args.slice(i + 1));
+      break;
+    }
+    if (word.startsWith('--')) {
+      const name = word.slice(2).split('=')[0];
+      // `--no-...` options take no value and never act.
+      if (name.startsWith('no-')) continue;
+      const option = gitConfigOption(name);
+      if (!option || GIT_CONFIG_WRITES.has(option)) return true;
+      if (GIT_CONFIG_READS.has(option)) reads = true;
+      else if (GIT_CONFIG_VALUE_OPTIONS.has(option) && !word.includes('='))
+        i += 1;
+    } else if (/^-./.test(word)) {
+      // Short options: `e` edits, `l` lists, `z` changes the output, `f` and `t` take the rest or the next word.
+      for (let k = 1; k < word.length; k += 1) {
+        const letter = word[k];
+        if (letter === 'l') reads = true;
+        else if (letter === 'f' || letter === 't') {
+          if (k === word.length - 1) i += 1;
+          break;
+        } else if (letter !== 'z') return true;
+      }
+    } else positional.push(word);
+  }
+  if (['get', 'list'].includes(positional[0] ?? '')) return false;
+  if (
+    /^(set|unset|rename-section|remove-section|edit)$/.test(positional[0] ?? '')
+  )
+    return true;
+  return !reads && positional.length > 1;
+}
+
+/** True when git runs a command you give it: a runner subcommand or action, or an option like `--upload-pack` or `clone -c`. */
+function gitRunsCommand(sub, args) {
+  if (GIT_RUNNERS.has(sub)) return true;
+  if (
+    GIT_RUNNER_ACTIONS.has(sub) &&
+    GIT_RUNNER_ACTIONS.get(sub) === skipOptions(args)[0]
+  )
+    return true;
+  const { long: longs = [], short: letters = '' } =
+    GIT_RUNNER_OPTIONS.get(sub) ?? {};
+  for (const word of args) {
+    if (word === '--') break;
+    const name = word.split('=')[0];
+    if (
+      name.length > 2 &&
+      name.startsWith('--') &&
+      longs.some((option) => option.startsWith(name))
+    )
+      return true;
+    if (
+      /^-[^-]/.test(word) &&
+      [...word.slice(1)].some((letter) => letters.includes(letter))
+    )
+      return true;
+  }
+  return false;
+}
+
+/** True when `export`, `declare` and the like set a git env var: by name, by a hidden name (`GIT_{A=1}`, `$X`), or through a nameref. */
+function exportsGitEnv(args) {
+  const nameref = args.some((word) => /^-[a-zA-Z]*n/.test(word));
+  return args.some(
+    (word) =>
+      setsGitEnv(word) ||
+      (!word.startsWith('-') && /[{}$`*?[]/.test(word.split('=')[0])) ||
+      (nameref && GIT_ENV.test(word.split('=').pop() ?? '')),
+  );
+}
+
+/** The words without redirects and their targets, so `git config x 2>/dev/null` has one argument. */
+function withoutRedirects(words) {
+  return words.filter(
+    (word, i) =>
+      !REDIRECT_TOKENS.has(word) && !REDIRECT_TOKENS.has(words[i - 1] ?? ''),
+  );
+}
+
 /** Drops `VAR=1`, shell keywords and wrappers like `timeout 10`, so the real command comes first. */
 function unwrap(words) {
   let rest = words;
@@ -1332,6 +1593,7 @@ function unwrap(words) {
     const name = commandName(rest[0]);
     const testEnd = { '[[': ']]', '[': ']' }[rest[0]];
     if (/^\w+(\[[^\]]*\])?\+?=/.test(rest[0]) || SHELL_KEYWORDS.has(rest[0])) {
+      if (setsGitEnv(rest[0])) block(NO_GIT_ENV);
       rest = rest.slice(1);
     } else if (rest[0] === 'function') {
       // `function f g { git push }`: zsh allows more names, so the body starts after `{`.
@@ -1358,6 +1620,10 @@ function unwrap(words) {
       vaultRunsAllowed(awsVaultCall(rest).inner)
     ) {
       rest = awsVaultCall(rest).inner;
+    } else if (/^git-./.test(name)) {
+      // `git-push`, also by path from git's exec path, runs `git push`.
+      rest = ['git', name.slice(4), ...rest.slice(1)];
+      break;
     } else {
       break;
     }
@@ -1603,8 +1869,10 @@ function awsCall(words) {
 }
 
 /** Returns the hard rule a command breaks (commit, push, pull, deploy, publish), or null. */
-function hardRule(words) {
-  const name = commandName(words[0]);
+function hardRule(allWords) {
+  const name = commandName(allWords[0]);
+  // A redirect is not a git word: `git config x 2>/dev/null` only reads.
+  const words = name === 'git' ? withoutRedirects(allWords) : allWords;
   const [sub = '', next = '', ...rest] = skipOptions(
     words.slice(1),
     name === 'git' ? GIT_VALUE_FLAGS : undefined,
@@ -1616,6 +1884,14 @@ function hardRule(words) {
       (sub === 'tag' && createsTag([next, ...rest].filter(Boolean))))
   ) {
     return NO_COMMIT;
+  }
+  if (name === 'git') {
+    // `git credential fill` and the helpers print saved passwords.
+    if (sub.startsWith('credential')) return NO_SECRETS;
+    const args = skipOptions(words.slice(1), GIT_VALUE_FLAGS).slice(1);
+    const config = gitConfigRule(words, sub, args);
+    if (config) return config;
+    if (gitRunsCommand(sub, args)) return NO_GIT_RUNS;
   }
   if (name === 'gh') {
     if (sub === 'pr' && ['create', 'merge'].includes(next)) return NO_COMMIT;
@@ -1835,6 +2111,47 @@ function isAppStart(words) {
   );
 }
 
+/**
+ * Files and folders git writes itself: every `--output` or `--output-directory` (prefixes too) and `-o` of archive and format-patch.
+ * Each one is seen from the folder the `-C` options lead to.
+ */
+function gitOutputs(words) {
+  let dir = '';
+  let i = 1;
+  for (; i < words.length && words[i].startsWith('-'); i++) {
+    if (words[i] === '-C') {
+      const next = expandPath(words[++i] ?? '');
+      dir = isAbsolute(next) ? next : join(dir, next);
+    } else if (GIT_VALUE_FLAGS.has(words[i])) i++;
+  }
+  const valueLetters = GIT_SHORT_OUTPUT.get(words[i] ?? '');
+  const paths = [];
+  for (let j = i + 1; j < words.length; j++) {
+    const word = words[j];
+    const eq = word.indexOf('=');
+    const flag = eq < 0 ? word : word.slice(0, eq);
+    if (
+      flag.length > 2 &&
+      flag.startsWith('--') &&
+      GIT_OUTPUT_FLAGS.some((output) => output.startsWith(flag))
+    ) {
+      paths.push(eq < 0 ? (words[++j] ?? '') : word.slice(eq + 1));
+    } else if (valueLetters && /^-[^-]/.test(word)) {
+      // In a short group like `-ko dir`, a letter that takes a value ends the group.
+      for (let k = 1; k < word.length && !valueLetters.has(word[k]); k++) {
+        if (word[k] === 'o') {
+          paths.push(word.slice(k + 1) || (words[++j] ?? ''));
+          break;
+        }
+      }
+    }
+  }
+  return paths.map((path) => {
+    const full = expandPath(path);
+    return !full || isAbsolute(full) ? full : join(dir, full);
+  });
+}
+
 /** Tester Bash commands that rewrite app code: fixers, in-place edits, installs, copies, deletes and redirects. */
 function changesAppCode(words, depth = 0) {
   if (depth > MAX_NESTING) return true;
@@ -1877,10 +2194,15 @@ function changesAppCode(words, depth = 0) {
     return words.some((word) => /^(-\w*i|--in-place)/.test(word));
   if (name === 'awk' || name === 'gawk') return words.includes('inplace');
   if (name === 'patch') return !words.includes('--dry-run');
-  if (name === 'git')
-    return GIT_FILE_WRITES.has(
-      skipOptions(words.slice(1), GIT_VALUE_FLAGS)[0] ?? '',
+  if (name === 'git') {
+    if (gitOutputs(words).some(isAppPath)) return true;
+    const [sub = '', action = ''] = skipOptions(
+      words.slice(1),
+      GIT_VALUE_FLAGS,
     );
+    if (sub === 'stash') return !GIT_STASH_READS.has(action);
+    return GIT_FILE_WRITES.has(sub);
+  }
   if (name === 'dd')
     return words.some(
       (word) => word.startsWith('of=') && isAppPath(word.slice(3)),
