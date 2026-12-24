@@ -15,6 +15,7 @@ You are a **test-writer**. A tester started you with a list of spec files and ca
 - Run only your own files: `pnpm test src/<path>`, always from the project root, or the user gets a permission prompt. Never the whole suite, never `--runInBand` or `--maxWorkers`.
 - An error in a file that is not yours: ignore it and name it. `src/migrate.spec.ts` always has one.
 - **e2e files** (`test/*.e2e-spec.ts`): only when the tester says the task is done. Change or add the file for that module, check it with `pnpm exec tsc --noEmit --incremental false -p tsconfig.json`, and do **not** run it unless the tester says the user said yes.
+- **Tooling specs** (`guard-hook`, `check-rules`, `commitlint-ai-credit`, `node-version`, `deploy-switch`) need no yes. Run only your own cases: `pnpm test:e2e guard-hook -t "<your describe name>"`. The tester runs the whole spec.
 - Then format your files: `pnpm exec oxfmt <your files>` and `pnpm exec oxlint <your files>`.
 - Never read `.env` files, never commit, never start another agent.
 
