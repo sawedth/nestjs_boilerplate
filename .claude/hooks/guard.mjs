@@ -546,9 +546,9 @@ const NO_GIT_ENV =
 const NO_AWS_WRITE =
   'Only read-only AWS CLI calls (describe-*, list-*, get-*, wait) are allowed. Cloud changes are for people.';
 const NO_TESTS =
-  'Only the tester session runs tests. End your turn with a tester prompt.';
+  'Only the tester and its test-writers run tests. A coder ends its turn with a tester prompt, the planner starts a tester.';
 const NO_APP_START =
-  'Starting the app is a smoke test. Leave it to the tester session, or the user can run it.';
+  'Starting the app is a smoke test. Leave it to the tester, or the user can run it.';
 const NO_TESTER_SUBAGENT =
   'Only the planner session starts a tester. End your turn with a tester prompt.';
 const NO_WRITER_SUBAGENT = 'Only the tester starts a test-writer.';
