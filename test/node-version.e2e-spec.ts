@@ -7,8 +7,8 @@ const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
 
 type Version = [number, number, number];
 
-/** Node 26.12.1 is the security release that fixed CVE-2026-111497 (Brotli) and nine other CVEs. */
-const SECURITY_FLOOR: Version = [26, 12, 1];
+/** Node 26.15.0 is the security release that fixed CVE-2026-143941, CVE-2026-143942, CVE-2026-143943, CVE-2026-143948 and more. */
+const SECURITY_FLOOR: Version = [26, 15, 0];
 
 function parse(text: string): Version {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(text);
