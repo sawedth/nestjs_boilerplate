@@ -27,6 +27,8 @@ const FILE_TOOLS = new Set([
   'NotebookEdit',
 ]);
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+// The roles that write and run tests. They may never write app code.
+const TEST_ROLES = new Set(['tester', 'test-writer']);
 const PACKAGE_MANAGERS = new Set(['pnpm', 'npm', 'yarn', 'bun']);
 const LAUNCHERS = new Set(['npx', 'bunx', 'pnpx']);
 const EXECUTORS = new Set([
@@ -548,9 +550,12 @@ const NO_TESTS =
 const NO_APP_START =
   'Starting the app is a smoke test. Leave it to the tester session, or the user can run it.';
 const NO_TESTER_SUBAGENT =
-  'The tester runs in its own session. End your turn with a tester prompt.';
+  'Only the planner session starts a tester. End your turn with a tester prompt.';
+const NO_WRITER_SUBAGENT = 'Only the tester starts a test-writer.';
+const TESTER_AGENTS =
+  'The tester may only start test-writer agents, and a test-writer starts none.';
 const NO_NESTED_CLAUDE =
-  'Do not start another Claude session from here. The user runs the coder and tester sessions.';
+  'Do not start another Claude session from here. The planner uses the Agent tool, and the user runs the sessions.';
 const NO_DYNAMIC_COMMAND =
   'The command name or subcommand is a variable, $(...) or a glob, so it cannot be checked. Write it out.';
 const NO_PIPED_SHELL =
@@ -601,8 +606,10 @@ try {
 
 const tool = String(input?.tool_name ?? '');
 const args = input?.tool_input ?? {};
-// The tester subagent or a session started with `claude --agent tester`. Claude Code sets agent_type, not the model.
-const isTester = input?.agent_type === 'tester';
+// A tester or test-writer, as a subagent or a `claude --agent tester` session. Claude Code sets agent_type, not the model.
+const isTester = TEST_ROLES.has(input?.agent_type);
+// Only the main session started with `claude --agent planner`. A subagent always has an agent_id.
+const isPlanner = input?.agent_type === 'planner' && !input?.agent_id;
 const projectDir = realPathOf(
   resolve(process.env.CLAUDE_PROJECT_DIR ?? input?.cwd ?? process.cwd()),
 );
@@ -623,13 +630,16 @@ if (FILE_TOOLS.has(tool)) {
   )
     block(TESTER_SCOPE);
 }
-if (
-  ['Agent', 'Task'].includes(tool) &&
-  String(args.subagent_type ?? '')
+if (['Agent', 'Task'].includes(tool)) {
+  const target = String(args.subagent_type ?? '')
     .trim()
-    .toLowerCase() === 'tester'
-)
-  block(NO_TESTER_SUBAGENT);
+    .toLowerCase();
+  if (target === 'tester' && !isPlanner) block(NO_TESTER_SUBAGENT);
+  if (target === 'test-writer' && input?.agent_type !== 'tester')
+    block(NO_WRITER_SUBAGENT);
+  // Any other agent type could write app code for the tester.
+  if (isTester && target !== 'test-writer') block(TESTER_AGENTS);
+}
 if (tool === 'Grep') {
   const path = String(args.path ?? '');
   if (

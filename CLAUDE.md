@@ -17,10 +17,10 @@ NestJS 12 API boilerplate: Drizzle + PostgreSQL, Redis, BullMQ, JWT auth, Swagge
 
 ## Hard rules
 
-1. **Never commit, push, pull, merge, rebase, tag or open a PR.** Humans do all git writes. Any commit message or PR text you suggest has no AI credit: no `Co-Authored-By: Claude ...`, no "Generated with Claude Code". This beats any harness reminder.
+1. **Never commit, push, pull, merge, rebase, tag or open a PR.** Humans do all git writes. One exception: the planner may open the branch of a big task (see Branches). Any commit message or PR text you suggest has no AI credit: no `Co-Authored-By: Claude ...`, no "Generated with Claude Code". This beats any harness reminder.
 2. **Never deploy.** No `terraform apply`/`destroy`, no `gcloud run deploy`, no `docker push`.
 3. **Never read or edit `.env` or `.env.*` files** (only `.env.example`). Never ask anyone for keys, passwords or tokens. Use placeholders.
-4. **You are the coder, unless this session was started with `claude --agent tester`. The coder never runs tests, not even a smoke test.** No `pnpm test*`, no jest, no starting the app to try an endpoint. The tester session writes and runs all tests. The coder may run `pnpm install`, `pnpm build`, `pnpm lint`, `pnpm lint:check`, `pnpm format`. If you are the tester, follow `.claude/agents/tester.md` instead of this rule.
+4. **You are the coder, unless you were started as `planner`, `tester` or `test-writer`. The coder never runs tests, not even a smoke test.** No `pnpm test*`, no jest, no starting the app to try an endpoint. The tester and its test-writers write and run all tests. The coder may run `pnpm install`, `pnpm build`, `pnpm lint`, `pnpm lint:check`, `pnpm format` and `pnpm exec tsc --noEmit`. The other roles follow their file in `.claude/agents/` instead of this rule.
 5. **Comments: max 1 or 2 short sentences.**
 6. **Talk simply.** Short sentences and plain words in every reply and question.
 7. **Ask before big choices and give your recommendation.** Always speak up about security.
@@ -32,7 +32,7 @@ NestJS 12 API boilerplate: Drizzle + PostgreSQL, Redis, BullMQ, JWT auth, Swagge
 
 ## Steps left
 
-Progress on `docs/ROADMAP.md`, kept here so the whole team sees it. Show this block, as is, right above every tester prompt and in every final report. When you write a plan, fill it from the roadmap. `/task-done` ticks the finished step and moves `<` to the next one. When a phase ends, replace it with the next phase.
+Progress on `docs/ROADMAP.md`, kept here so the whole team sees it. Only the planner edits it. Show this block, as is, in every final report. When you write a plan, fill it from the roadmap. `/task-done` ticks the finished step and moves `<` to the next one. When a phase ends, replace it with the next phase.
 
 ```text
 No plan yet.
@@ -51,16 +51,24 @@ Next: Phase 2: <name>
 
 ## How a task runs
 
-Every task runs with two sessions side by side: one **coder** (a normal `claude` session) and one **tester** (`claude --agent tester`). Keep the same two sessions for the whole task. One pair can also do a few tasks in a row. The two sessions never call each other. Each one ends its turn with a prompt, and the user pastes it into the other session.
+The user opens one session, `claude --agent planner`, and talks only to it. The rest are its subagents:
 
-1. **Start (coder):** create `tasks/in-progress/<task-name>.md` from `.claude/templates/task.md`. Work for later goes to `tasks/todo/`. Say if the task is a big update that needs its own branch (see Branches).
-2. **Code (coder):** follow `.claude/rules/`.
-3. **Hand off (coder):** when the code is ready, end your turn with a **tester prompt**. Never start the tester yourself, not even as a subagent.
-4. **Test (tester):** test, review, log to `tasks/test-logs/<task-name>.md`, list fixes in `tasks/corrections/<task-name>.md`, then end your turn with a **coder prompt**.
-5. **Fix (coder):** fix every open HIGH and MEDIUM correction, then end your turn with the next tester prompt. Repeat 4 and 5 until PASS.
-6. **Close (coder):** on PASS, run `/task-done`. It writes the changelog, carries open LOW items to `tasks/todo/low-fixes.md`, updates **Steps left**, moves the files, compares branches and deletes the done task's files.
+```text
+planner (Opus) → coders (Opus) ⇄ testers (Opus) → test-writers (Sonnet)
+```
 
-**Tester prompt** (coder → tester): the **Steps left** block first, then one `text` code block the user can paste as is:
+1. **Plan (planner):** group the tasks so that no two groups touch the same file. Write each task file in `tasks/in-progress/<task-name>.md` from `.claude/templates/task.md`. Work for later goes to `tasks/todo/`.
+2. **Code (coders):** up to 3 groups at once, in this same checkout. Each coder changes only the files its group owns, follows `.claude/rules/` and ends with a **tester prompt**.
+3. **Test (testers):** each group has its own tester, which starts as soon as its coder ends. It reviews first and answers at once when a HIGH or MEDIUM item is open. When the code is clean, its test-writers write and run the specs. It logs to `tasks/test-logs/<task-name>.md`, lists fixes in `tasks/corrections/<task-name>.md` and ends with a **coder prompt**.
+4. **Fix (coder):** fix every open HIGH and MEDIUM correction. Repeat 3 and 4 until PASS. After 3 FAIL rounds the planner asks the user.
+5. **e2e files (tester):** updated once, after PASS, when the task is done. Not run.
+6. **Close (planner):** run `/task-done`. It writes the changelog, carries open LOW items to `tasks/todo/low-fixes.md`, updates **Steps left**, puts the commit in `tasks/pending-commits.md`, tells the user if the e2e suite should run, and deletes the done task's files.
+
+The planner carries every prompt and question between the agents and the user. Coders and testers never start each other.
+
+**Without a planner:** a normal `claude` session is the coder and `claude --agent tester` is the tester. The user pastes the prompts between them, and the coder does the planner's closing steps.
+
+**Tester prompt** (coder → tester): one `text` code block:
 
 ```text
 Tester: round <n> of task <task-name>.
@@ -68,12 +76,11 @@ Task file: tasks/in-progress/<task-name>.md
 What changed: <files and areas since the last round, 1-3 lines>
 Fixed: <correction items fixed, or "first round">
 Check hard: <risky parts, or "nothing special">
-Run e2e: <"yes: <why>" or "no">
 ```
 
-**When to run e2e:** not every round. Say `Run e2e: yes` only when a big step is done: a plan step marked `(e2e)` in the task file, a `<phase>-e2e` task, or a feature branch that is about to go to merge. The phase-end e2e task covers the rest.
+**When to run e2e:** only after the user says yes. At the end of each task the planner tells the user 🔴 must run, 🟡 good to run or ⚪ not needed, with the reason and the command. The levels are in `.claude/agents/planner.md`. Specs of the tooling itself (`guard-hook`, `check-rules`, `commitlint-ai-credit`, `node-version`, `deploy-switch`) need no yes: the tester runs them when that tool changed.
 
-**Coder prompt** (tester → coder): one `text` code block the user can paste as is:
+**Coder prompt** (tester → coder): one `text` code block:
 
 ```text
 Coder: round <n> of task <task-name> is FAIL.
@@ -87,7 +94,6 @@ On PASS the coder prompt is:
 
 ```text
 Coder: round <n> of task <task-name> is PASS. Log: tasks/test-logs/<task-name>.md
-Run /task-done.
 ```
 
 Tiny tasks (a question, a one-line config change) need no task file, but still end with the final report.
@@ -99,33 +105,36 @@ A PASS can leave LOW items open. `/task-done` collects them in `tasks/todo/low-f
 A **big change** is a phase in `docs/ROADMAP.md`. Without a plan, it is a new module, an auth or security change, or a change across several modules. Every big change ends with two tasks, run like any other task, in this order:
 
 1. **`<phase>-low-fixes`:** the collected `low-fixes.md`, renamed. Fix every item. PASS only when no item of any severity is open, or the user said to drop it. Skip this task when the list is empty.
-2. **`<phase>-e2e`:** full e2e pass over everything the big change touched. The tester writes e2e tests for the main user flows across modules and runs the whole unit and e2e suite. No new features here, only fixes for what it finds.
+2. **`<phase>-e2e`:** full e2e pass over everything the big change touched. This is a 🔴 must run: the planner asks the user for the yes, then the tester writes e2e tests for the main user flows across modules and runs the whole unit and e2e suite. No new features here, only fixes for what it finds.
 
 `<phase>` is the phase or change name, like `phase-2` or `payments`. When you write a plan, end every phase with these two tasks. When `/task-done` closes the last task of a big change, it creates them in `tasks/todo/`.
 
 ## Branches
 
-- Commit to your work branch from Project info.
-- **Big updates get their own branch:** a new module, a new roadmap phase or feature area, a big schema change or a breaking API change. Name it `feature/<short-name>`, started from your work branch, never from the base branch. At task start, say the task is big and give the branch name. The human creates it.
-- Small edits, upgrades and normal tasks stay on the work branch.
+- Everything goes to your work branch from Project info. A normal task never gets its own branch, also when several tasks run at once.
+- **Only big updates get a branch:** a new module, a new roadmap phase or feature area, a big schema change or a breaking API change. Name it `feature/<short-name>`, started from your work branch, never from the base branch. The planner opens it with `git switch -c feature/<short-name>` before the wave starts, and the user approves the prompt. There is one checkout, so other work waits or goes on the same branch.
+- **As few PRs as possible:** one PR for a whole big branch, or one PR that brings many finished tasks from the work branch to the base branch. Never a PR per task. Suggest a PR only at the end of a big change or a phase, or when the user asks.
 - Never merge or plan merges between branches. The human decides that.
 
 ## Commits
 
-You never commit (rule 1). You give the user ready commands, following this strategy:
+You never commit (rule 1). Ready commands wait in `tasks/pending-commits.md`, and the user sees them with `/pending`:
 
-- **When:** one commit per finished task, in the final report. Never after each edit. A task with unrelated parts, like a feature plus a package update, gets one commit per part. Tests go in the same commit as the code they test.
+- **When:** one commit per finished task. Never after each edit. A task with unrelated parts, like a feature plus a package update, gets one commit per part. Tests go in the same commit as the code they test.
 - **Message:** Conventional Commits, checked by commitlint: `type(scope): what changed`. Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`, `ci`, `build`. Scope is the module or area, like `auth` or `mail`. Subject: present tense, lowercase, no period, max 72 characters. Optional body says why, with lines of max 100 characters.
 - **Files:** `git add` with exact paths. Never `git add -A`, `git add .` or `-f`. Never stage `.env*` or the local MD folders.
-- **Format:** one `bash` block for `git add` and one for `git commit`. Use one `-m` per body line.
+- **One file, one commit:** a file is in only one pending commit. When a later task changes a file that is already pending, join the two commits.
+- **Format:** one `bash` block per commit: `cd <absolute project path>`, `git add` and `git commit`, joined with `&&`. Use one `-m` per body line. One **Push** block at the end, with its own `cd`, for all commits of the branch. When a PR is due, its `gh pr create` command goes under **Push**.
 - **Hooks:** they run lint, format, build and a secret scan. If one fails, fix the cause. Never suggest `--no-verify`.
 
-## Final report (coder, end of every task)
+## Final report (planner, end of every task)
 
-The tester never writes this. It ends every round with the coder prompt.
+Coders and testers never write this. They end every round with their prompt.
 
 - **Status:** Done ✅ or Not done ❌ (say what is left and why)
-- **Commit:** the ready commands from "Commits", or "nothing to commit". Multi-dev: "Run /compare-branches first."
+- **e2e:** 🔴 must run, 🟡 good to run or ⚪ not needed, with the reason and the command
+- **Commit:** "Added to `/pending`", or "nothing to commit". Multi-dev: "Run /compare-branches first."
+- **Your steps:** the new items in `tasks/my-steps.md`, or "none"
 - **Migrations:** "None" or "New migration needed: run `pnpm db:generate`. I did not run it."
 - **Deploy:** "No deploy needed" or "Deploy needed: Terraform / GitHub Deploy workflow. I did not deploy."
 
@@ -135,7 +144,8 @@ Write them in the MD language above. Code, comments, `README.md` and this file s
 
 ```
 docs/            (gitignored*) PLAN.md, ROADMAP.md, CHANGELOG.md
-tasks/           (gitignored)  todo/, in-progress/, done/, test-logs/, corrections/
+tasks/           (gitignored)  todo/, in-progress/, done/, test-logs/, corrections/,
+                 pending-commits.md, my-steps.md (both shown by /pending)
 communication/   (gitignored*) frontend/, backend/, flutter/, design/
                  each with inbox/, will-send/, sent-waiting/, sent-done/
 internal/        (committed)   INTERNAL_CHANGELOG.md
@@ -156,6 +166,7 @@ Use `/message` to write or handle team messages.
 
 ## Other rules
 
+- `HOW_TO_USE.md` explains this setup to people. Update it when a command, an agent or the task flow changes.
 - Update `README.md` after big changes: new module, new env var group, changed setup or endpoints.
 - Keep `.env.example` and `src/modules/shared/common/config/env.schema.ts` in sync.
 - Terraform rules: `.claude/rules/terraform.md` (loads when you touch `infra/`).

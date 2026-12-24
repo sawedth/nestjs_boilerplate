@@ -1,6 +1,6 @@
 ---
 name: task-done
-description: Close a finished task. Use at the end of every task, after the tester session said PASS. The coder runs it, never the tester. Writes the changelog, carries open LOW items to the LOW fixes list, creates the phase-end LOW fixes and e2e tasks when a big change ends, updates Steps left in CLAUDE.md, moves the task MDs, compares branches when more than one backend dev works here, updates README when needed, gives the final done/commit/deploy report and deletes the done task's files.
+description: Close a finished task. Use at the end of every task, after the tester said PASS and updated the e2e files. The planner runs it (without a planner, the coder), never the tester. Writes the changelog, carries open LOW items, creates the phase-end tasks when a big change ends, updates Steps left, adds the commit to the pending commits, tells the user if the e2e suite should run, gives the final report and deletes the done task's files.
 ---
 
 # Close a task
@@ -9,6 +9,7 @@ description: Close a finished task. Use at the end of every task, after the test
 
 - Last run in `tasks/test-logs/<task-name>.md` is **PASS**.
 - `tasks/corrections/<task-name>.md` has no open HIGH or MEDIUM items.
+- The tester said the e2e files are updated, or that they need no change.
 
 If not: stop. Report **Not done ❌** and list what is open.
 
@@ -40,12 +41,17 @@ Is this the last feature task of a big change (see `CLAUDE.md` → Phase end)? I
 
 Run the `/compare-branches` steps and add the result to the report.
 
-## 7. Final report
+## 7. Add the commit and the user's steps
 
-Use the standard report from `CLAUDE.md`: status, commit, migrations, deploy. Give the commit as ready commands, following `CLAUDE.md` → Commits. List only this task's files, from `git status`.
+- **`tasks/pending-commits.md`** (create it from `.claude/templates/pending-commits.md` if missing): add this task's commit, following `CLAUDE.md` → Commits. Take the exact files from `git status`, only this task's. Files of groups that still run stay out. Keep one **Push** block at the end.
+- **`tasks/my-steps.md`** (from `.claude/templates/my-steps.md`): add every new step only a human can do. A 🔴 e2e run the user has not said yes to is a step too.
+
+## 8. Final report
+
+Use the standard report from `CLAUDE.md`: status, e2e, commit, your steps, migrations, deploy. The e2e level comes from the table in `.claude/agents/planner.md`.
 
 Then show the updated **Steps left** block, and the open items in `tasks/todo/low-fixes.md` (one short line each, or "none").
 
-## 8. Clean up
+## 9. Clean up
 
 The task is in the changelog and its LOW items are carried, so delete its task, test log and corrections files. Say which files you deleted.

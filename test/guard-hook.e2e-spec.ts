@@ -6529,3 +6529,311 @@ describe('guard hook: guard-gaps, round 1', () => {
     expect(outcome(bash(`${deep}cd m7 && ls`))).toBe('block');
   });
 });
+
+// planner-agents, round 1: who may start which agent, and what the test-writer may do.
+describe('guard hook: planner-agents, round 1', () => {
+  const PLANNER_SESSION: Who = { agent_type: 'planner' };
+  const PLANNER_SUB: Who = {
+    agent_id: 'agent-planner-1',
+    agent_type: 'planner',
+  };
+  const CODER_SUB: Who = { agent_id: 'agent-coder-1', agent_type: 'coder' };
+  const CODER_SESSION: Who = { agent_type: 'coder' };
+  const WRITER_SUB: Who = {
+    agent_id: 'agent-writer-1',
+    agent_type: 'test-writer',
+  };
+  const WRITER_SESSION: Who = { agent_type: 'test-writer' };
+  const GENERAL_SUB: Who = {
+    agent_id: 'agent-general-1',
+    agent_type: 'general-purpose',
+  };
+
+  const spawn = (subagentType: unknown, who: Who, tool = 'Agent'): Fixture => ({
+    ...who,
+    tool_name: tool,
+    tool_input: {
+      subagent_type: subagentType,
+      description: 'do a task',
+      prompt: 'x',
+    },
+  });
+
+  const spawnCases = (
+    subagentType: unknown,
+    whos: [string, Who][],
+    expected: Expect,
+    tools = ['Agent', 'Task'],
+  ): Case[] =>
+    whos.flatMap(([name, who]) =>
+      tools.map((tool): Case => [
+        `${name} starts ${JSON.stringify(subagentType)} via ${tool}`,
+        spawn(subagentType, who, tool),
+        expected,
+      ]),
+    );
+
+  const writers: [string, Who][] = [
+    ['test-writer subagent', WRITER_SUB],
+    ['test-writer session', WRITER_SESSION],
+  ];
+  const testers: [string, Who][] = [
+    ['tester subagent', TESTER],
+    ['tester session', TESTER_SESSION],
+  ];
+  const coders: [string, Who][] = [
+    ['coder subagent', CODER_SUB],
+    ['coder session', CODER_SESSION],
+  ];
+
+  it('lets only the planner session start a tester', () => {
+    const others: [string, Who][] = [
+      ['planner subagent', PLANNER_SUB],
+      ...coders,
+      ...testers,
+      ...writers,
+      ['general-purpose subagent', GENERAL_SUB],
+      ['main', MAIN],
+    ];
+    expect(
+      wrongCases([
+        ...spawnCases('tester', [['planner', PLANNER_SESSION]], 'allow'),
+        ...spawnCases(' Tester ', [['planner', PLANNER_SESSION]], 'allow'),
+        ...spawnCases('tester', others, 'block'),
+        ...spawnCases(' Tester ', others, 'block'),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('lets only the tester start a test-writer', () => {
+    expect(
+      wrongCases([
+        ...spawnCases('test-writer', testers, 'allow'),
+        ...spawnCases(
+          'test-writer',
+          [
+            ['main', MAIN],
+            ['planner session', PLANNER_SESSION],
+            ['planner subagent', PLANNER_SUB],
+            ...coders,
+            ['general-purpose subagent', GENERAL_SUB],
+            ...writers,
+          ],
+          'block',
+        ),
+        ...spawnCases(
+          ' Test-Writer ',
+          [
+            ['main', MAIN],
+            ['planner session', PLANNER_SESSION],
+          ],
+          'block',
+        ),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('blocks a tester or test-writer that starts anything but a test-writer', () => {
+    const roles = [...testers, ...writers];
+    const types = [
+      'coder',
+      'planner',
+      'general-purpose',
+      'Explore',
+      'fork',
+      'claude',
+      '',
+      undefined,
+    ];
+    expect(
+      wrongCases(types.flatMap((type) => spawnCases(type, roles, 'block'))),
+    ).toEqual([]);
+  });
+
+  it('leaves the planner and the main session free to start other agents', () => {
+    const planner: [string, Who][] = [['planner session', PLANNER_SESSION]];
+    const main: [string, Who][] = [['main', MAIN]];
+    expect(
+      wrongCases([
+        ...spawnCases('coder', planner, 'allow'),
+        ...spawnCases('Explore', planner, 'allow'),
+        ...spawnCases('general-purpose', planner, 'allow'),
+        ...spawnCases('coder', main, 'allow'),
+        ...spawnCases('Explore', main, 'allow'),
+        ...spawnCases(undefined, main, 'allow'),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('gives the test-writer the test and spec-writing rights', () => {
+    expect(
+      wrongCases(
+        writers.flatMap(([name, who]): Case[] => [
+          ...bashCases(
+            [
+              'pnpm test',
+              'pnpm test src/x.spec.ts',
+              'pnpm test:e2e guard-hook',
+              'pnpm exec oxfmt src/x.spec.ts',
+              'pnpm exec oxlint test/x.e2e-spec.ts',
+            ],
+            'allow',
+            who,
+          ),
+          ...[
+            'src/x.spec.ts',
+            'test/x.e2e-spec.ts',
+            'test/helpers/x.ts',
+            'tasks/test-logs/x.md',
+          ].map((path): Case => [
+            `${name} writes ${path}`,
+            write(path, who),
+            'allow',
+          ]),
+          [`${name} reads .env.example`, read('.env.example', who), 'allow'],
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps the test-writer out of app code, settings, env files and git writes', () => {
+    expect(
+      wrongCases(
+        writers.flatMap(([name, who]): Case[] => [
+          [`${name} writes src/main.ts`, write('src/main.ts', who), 'block'],
+          [`${name} edits src/main.ts`, edit('src/main.ts', who), 'block'],
+          ...[
+            'package.json',
+            'CLAUDE.md',
+            '.claude/hooks/guard.mjs',
+            '.claude/settings.json',
+            'docs/CHANGELOG.md',
+            'test/../src/main.ts',
+          ].map((path): Case => [
+            `${name} writes ${path}`,
+            write(path, who),
+            'block',
+          ]),
+          [`${name} reads .env`, read('.env', who), 'block'],
+          [`${name} reads .env.local`, read('.env.local', who), 'block'],
+          ...bashCases(
+            [
+              'cat .env',
+              'git commit -m x',
+              'git push',
+              'git merge x',
+              'terraform apply',
+              'pnpm lint',
+              'pnpm format',
+              'pnpm exec oxfmt src/main.ts',
+              'echo x > src/main.ts',
+              'cp test/a.ts src/main.ts',
+              "sed -i '' s/a/b/ src/main.ts",
+              'claude --agent tester -p x',
+            ],
+            'block',
+            who,
+          ),
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  it('gives test rights only for agent_type exactly "test-writer" at the top level', () => {
+    const spoof = (extra: Record<string, unknown>): Fixture => ({
+      tool_name: 'Bash',
+      tool_input: { command: 'pnpm test' },
+      ...extra,
+    });
+    expect(
+      wrongCases([
+        [
+          'agent_type Test-Writer',
+          spoof({ agent_type: 'Test-Writer' }),
+          'block',
+        ],
+        [
+          'agent_type " test-writer"',
+          spoof({ agent_type: ' test-writer' }),
+          'block',
+        ],
+        [
+          'agent_type ["test-writer"]',
+          spoof({ agent_type: ['test-writer'] }),
+          'block',
+        ],
+        [
+          'plugin agent "x:test-writer"',
+          spoof({ agent_type: 'x:test-writer' }),
+          'block',
+        ],
+        [
+          'agent_type inside tool_input',
+          {
+            tool_name: 'Bash',
+            tool_input: { command: 'pnpm test', agent_type: 'test-writer' },
+          },
+          'block',
+        ],
+      ]),
+    ).toEqual([]);
+  });
+
+  it('keeps tests and git writes away from the planner and the coder', () => {
+    expect(
+      wrongCases([
+        ...[PLANNER_SESSION, PLANNER_SUB, CODER_SUB, CODER_SESSION].flatMap(
+          (who) =>
+            bashCases(
+              [
+                'pnpm test',
+                'pnpm test src/x.spec.ts',
+                'pnpm test:e2e',
+                'pnpm start:dev',
+                'git commit -m x',
+                'git push',
+              ],
+              'block',
+              who,
+            ).map(([label, fixture, expected]): Case => [
+              `${JSON.stringify(who)} ${label}`,
+              fixture,
+              expected,
+            ]),
+        ),
+        ...bashCases(
+          [
+            'git switch -c feature/x',
+            'git status --porcelain',
+            'git log --oneline -15',
+          ],
+          'allow',
+          PLANNER_SESSION,
+        ),
+        ...[CODER_SUB, CODER_SESSION].flatMap((who) =>
+          bashCases(
+            [
+              'pnpm exec tsc --noEmit --incremental false -p tsconfig.build.json',
+              'pnpm exec oxfmt src/app.module.ts',
+              'node scripts/check-rules.mjs src/app.module.ts',
+            ],
+            'allow',
+            who,
+          ),
+        ),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('auto-allows no git, cloud, install, db or full e2e command in settings.json', () => {
+    const settings = JSON.parse(
+      readFileSync(join(ROOT, '.claude', 'settings.json'), 'utf8'),
+    ) as { permissions: { allow: string[] } };
+    const { allow } = settings.permissions;
+    const risky =
+      /^Bash\((git|gh|terraform|docker|pnpm install|pnpm db)|^Bash\(pnpm test:e2e(\)| \*\))/;
+
+    expect(allow.filter((rule) => risky.test(rule))).toEqual([]);
+    expect(allow.filter((rule) => !/^Bash\(.+\)$/.test(rule))).toEqual([]);
+  });
+});

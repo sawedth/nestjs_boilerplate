@@ -29,6 +29,7 @@ mkdir -p communication/{frontend,backend,flutter,design}/{inbox,will-send,sent-w
 ```
 
 - `docs/PLAN.md`, `docs/ROADMAP.md`, `docs/CHANGELOG.md` from `.claude/templates/plan.md`, `roadmap.md`, `changelog.md`.
+- `tasks/pending-commits.md` and `tasks/my-steps.md` from `.claude/templates/` (the user sees them with `/pending`).
 - More than one backend dev: `internal/INTERNAL_CHANGELOG.md` from `.claude/templates/internal-changelog.md`.
 
 Write the MDs in the chosen MD language.
@@ -54,4 +55,4 @@ Suggest these changes (ask before each one, do not commit):
 
 ## 6. Finish
 
-End with the standard report from `CLAUDE.md` (status, commit, deploy).
+End with the standard report from `CLAUDE.md` (status, commit, deploy). Then tell the user the two things to know next: work starts with `claude --agent planner`, and `HOW_TO_USE.md` explains the rest.

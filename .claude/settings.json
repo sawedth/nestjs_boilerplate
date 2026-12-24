@@ -1,6 +1,29 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
+    "allow": [
+      "Bash(pnpm build)",
+      "Bash(pnpm lint)",
+      "Bash(pnpm lint:check)",
+      "Bash(pnpm format)",
+      "Bash(pnpm format:check)",
+      "Bash(pnpm exec tsc --noEmit --incremental false -p tsconfig.build.json)",
+      "Bash(pnpm exec tsc --noEmit --incremental false -p tsconfig.json)",
+      "Bash(pnpm exec oxlint src/*)",
+      "Bash(pnpm exec oxlint test/*)",
+      "Bash(pnpm exec oxfmt src/*)",
+      "Bash(pnpm exec oxfmt test/*)",
+      "Bash(node scripts/check-rules.mjs)",
+      "Bash(node scripts/check-rules.mjs src/*)",
+      "Bash(pnpm test)",
+      "Bash(pnpm test src/*)",
+      "Bash(pnpm test:e2e guard-hook)",
+      "Bash(pnpm test:e2e check-rules)",
+      "Bash(pnpm test:e2e guard-hook check-rules)",
+      "Bash(pnpm test:e2e commitlint-ai-credit)",
+      "Bash(pnpm test:e2e node-version)",
+      "Bash(pnpm test:e2e deploy-switch)"
+    ],
     "deny": [
       "Read(**/.env)",
       "Read(**/.env.local)",
