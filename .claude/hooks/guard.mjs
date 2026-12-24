@@ -27,6 +27,8 @@ const FILE_TOOLS = new Set([
   'NotebookEdit',
 ]);
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+// The roles that write and run tests. They may never write app code.
+const TEST_ROLES = new Set(['tester', 'test-writer']);
 const PACKAGE_MANAGERS = new Set(['pnpm', 'npm', 'yarn', 'bun']);
 const LAUNCHERS = new Set(['npx', 'bunx', 'pnpx']);
 const EXECUTORS = new Set([
@@ -202,12 +204,17 @@ const SEARCH_VALUE_FLAGS = new Set([
   '--exclude',
   '--exclude-dir',
 ]);
+// Git options before the subcommand that take the next word as their value. `--super-prefix` did so before git 2.41.
 const GIT_VALUE_FLAGS = new Set([
   '-C',
   '-c',
   '--git-dir',
   '--work-tree',
   '--namespace',
+  '--config-env',
+  '--attr-source',
+  '--shallow-file',
+  '--super-prefix',
 ]);
 const GIT_BLOCKED = new Set([
   'commit',
@@ -220,6 +227,124 @@ const GIT_BLOCKED = new Set([
   'clean',
   'am',
   'subtree',
+  // Plumbing that pushes like `git push`.
+  'send-pack',
+  'http-push',
+]);
+// Git's own commands (git 2.50 builtins and scripts). Any other subcommand may be an alias or an add-on that runs anything.
+const GIT_COMMANDS = new Set(
+  `add am annotate apply archive backfill bisect blame branch bugreport bundle cat-file check-attr
+  check-ignore check-mailmap check-ref-format checkout checkout--worker checkout-index cherry
+  cherry-pick clean clone column commit commit-graph commit-tree config count-objects credential
+  credential-cache credential-cache--daemon credential-osxkeychain credential-store daemon describe
+  diagnose diff diff-files diff-index diff-pairs diff-tree difftool difftool--helper fast-export
+  fast-import fetch fetch-pack filter-branch fmt-merge-msg for-each-ref for-each-repo format-patch
+  fsck fsck-objects fsmonitor--daemon gc get-tar-commit-id grep gui--askpass hash-object help hook
+  http-backend http-fetch http-push imap-send index-pack init init-db interpret-trailers log
+  ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge merge-base merge-file merge-index
+  merge-octopus merge-one-file merge-ours merge-recursive merge-recursive-ours merge-recursive-theirs
+  merge-resolve merge-subtree merge-tree mergetool mktag mktree multi-pack-index mv name-rev notes
+  p4 pack-objects pack-redundant pack-refs patch-id pickaxe prune prune-packed pull push quiltimport
+  range-diff read-tree rebase receive-pack reflog refs remote remote-ext remote-fd remote-ftp
+  remote-ftps remote-http remote-https repack replace replay request-pull rerere reset restore
+  rev-list rev-parse revert rm send-email send-pack sh-i18n--envsubst shell shortlog show
+  show-branch show-index show-ref sparse-checkout stage stash status stripspace submodule
+  submodule--helper subtree switch symbolic-ref tag unpack-file unpack-objects update-index
+  update-ref update-server-info upload-archive upload-archive--writer upload-pack var verify-commit
+  verify-pack verify-tag version web--browse whatchanged worktree write-tree`
+    .split(/\s+/)
+    // Helpers like `submodule--helper` are internal, and some run a given command.
+    .filter((command) => !command.includes('--')),
+);
+// `-c` and `--config-env` keys that only change what git prints. Many others run a command or load more config.
+const GIT_DISPLAY_CONFIG =
+  /^(color\..+|(advice|column|status|pretty|grep|blame|i18n|log|versionsort)\.[^.]+|diff\.(?!(external|tool|guitool)$)[^.]+|core\.(quotepath|abbrev|autocrlf|safecrlf|eol|filemode|ignorecase|precomposeunicode|whitespace)|safe\.directory|init\.defaultbranch|user\.(name|email)|(branch|tag)\.sort)$/i;
+// Every long option of `git config` (git 2.50). Git also takes a unique prefix, so `--comm` is `--comment`.
+const GIT_CONFIG_OPTIONS =
+  `global system local worktree file blob get get-all get-regexp get-urlmatch
+  replace-all add unset unset-all rename-section remove-section list edit get-color get-colorbool null
+  name-only show-origin show-scope show-names type bool int bool-or-int bool-or-str path expiry-date
+  default comment fixed-value includes all regexp value url append`.split(
+    /\s+/,
+  );
+// `git config` long options that take the next word as their value.
+const GIT_CONFIG_VALUE_OPTIONS = new Set([
+  'file',
+  'blob',
+  'type',
+  'default',
+  'comment',
+  'value',
+  'url',
+]);
+// `git config` actions that only print.
+const GIT_CONFIG_READS = new Set([
+  'get',
+  'get-all',
+  'get-regexp',
+  'get-urlmatch',
+  'get-color',
+  'get-colorbool',
+  'list',
+]);
+// `git config` actions that write.
+const GIT_CONFIG_WRITES = new Set([
+  'add',
+  'replace-all',
+  'unset',
+  'unset-all',
+  'rename-section',
+  'remove-section',
+  'edit',
+]);
+// Git subcommands that run a command you give them, rewrite history or send data out.
+const GIT_RUNNERS = new Set([
+  'for-each-repo',
+  'filter-branch',
+  'send-email',
+  'imap-send',
+  // `remote-ext` runs the command it is given; `daemon` serves the repo and runs `--access-hook`.
+  'remote-ext',
+  'daemon',
+]);
+// Actions that run a command you give them: `git bisect run`, `git submodule foreach`.
+const GIT_RUNNER_ACTIONS = new Map([
+  ['bisect', 'run'],
+  ['submodule', 'foreach'],
+]);
+// Options that run a command or load hooks, per subcommand. Long ones also as a unique prefix (`--upl`), letters also in a group (`-qu`).
+// `--exec` is the older name of `--upload-pack`.
+const GIT_RUNNER_OPTIONS = new Map([
+  [
+    'clone',
+    {
+      long: ['--upload-pack', '--exec', '--template', '--config'],
+      short: 'uc',
+    },
+  ],
+  ['init', { long: ['--template'], short: '' }],
+  // `init-db` is the old name of `init`.
+  ['init-db', { long: ['--template'], short: '' }],
+  ['fetch', { long: ['--upload-pack', '--exec'], short: '' }],
+  ['ls-remote', { long: ['--upload-pack', '--exec'], short: 'u' }],
+  ['fetch-pack', { long: ['--upload-pack', '--exec'], short: '' }],
+  ['archive', { long: ['--exec'], short: '' }],
+  ['difftool', { long: ['--extcmd'], short: 'x' }],
+]);
+// Env vars that make git load other config or run a command. `HOME` and `XDG_CONFIG_HOME` move the global config.
+const GIT_ENV =
+  /^(GIT_CONFIG(_GLOBAL|_SYSTEM|_COUNT|_PARAMETERS|_KEY_\d+|_VALUE_\d+)?|GIT_(PAGER|EDITOR|SEQUENCE_EDITOR|SSH|SSH_COMMAND|ASKPASS|EXTERNAL_DIFF|DIFFTOOL_EXTCMD|EXEC_PATH|PROXY_COMMAND|TEMPLATE_DIR)|PAGER|EDITOR|VISUAL|SSH_ASKPASS|HOME|XDG_CONFIG_HOME)$/;
+// A pager or editor that only prints or does nothing is fine: `PAGER=cat`, `GIT_EDITOR=true`.
+const VIEWER_ENV =
+  /^(GIT_PAGER|PAGER|GIT_EDITOR|GIT_SEQUENCE_EDITOR|EDITOR|VISUAL)$/;
+const SAFE_VIEWER = /^((cat|less|more)( -[\w-]+)*|true|:)?$/;
+// Shell builtins that set variables for later commands.
+const EXPORTERS = new Set([
+  'export',
+  'declare',
+  'typeset',
+  'readonly',
+  'local',
 ]);
 // Git subcommands that change files in the working tree (blocked for the tester).
 const GIT_FILE_WRITES = new Set([
@@ -230,6 +355,15 @@ const GIT_FILE_WRITES = new Set([
   'reset',
   'mv',
   'rm',
+]);
+// `git stash` actions that only read, so the tester may run them.
+const GIT_STASH_READS = new Set(['list', 'show']);
+// Long options that name a file or folder git writes. Git also takes a unique prefix, like `--out`.
+const GIT_OUTPUT_FLAGS = ['--output', '--output-directory'];
+// Subcommands where `-o` names the output, with the short options that take the rest of a group as their value.
+const GIT_SHORT_OUTPUT = new Map([
+  ['archive', new Set()],
+  ['format-patch', new Set('vSGOIlUMCBX')],
 ]);
 const TERRAFORMS = new Set(['terraform', 'tofu', 'terragrunt']);
 const TERRAFORM_BLOCKED = new Set([
@@ -403,16 +537,25 @@ const NO_GITHUB_WRITE =
   'GitHub writes (PRs, workflow runs, releases) are for the user.';
 const NO_DEPLOY =
   'Never deploy or publish. People deploy with Terraform and the deploy workflow.';
+const NO_GIT_CONFIG =
+  "Git aliases and config can run any command, so they are for the user. Use only git's own subcommands, no `git config` writes and no `--exec-path=`, and `-c` only for display keys like color.* or core.quotepath.";
+const NO_GIT_RUNS =
+  'This git subcommand or option runs a command you give it, or sends data out: for-each-repo, filter-branch, send-email, remote-ext, daemon, bisect run, submodule foreach, --upload-pack, --exec, --template, clone -c, difftool -x. Run the command yourself, or ask the user.';
+const NO_GIT_ENV =
+  'Git env vars that load config or run a command (GIT_CONFIG_*, GIT_PAGER, GIT_EDITOR, GIT_SSH_COMMAND, GIT_EXEC_PATH and similar) are for the user. A pager or editor that only prints is fine: PAGER=cat, GIT_EDITOR=true.';
 const NO_AWS_WRITE =
   'Only read-only AWS CLI calls (describe-*, list-*, get-*, wait) are allowed. Cloud changes are for people.';
 const NO_TESTS =
-  'Only the tester session runs tests. End your turn with a tester prompt.';
+  'Only the tester and its test-writers run tests. A coder ends its turn with a tester prompt, the planner starts a tester.';
 const NO_APP_START =
-  'Starting the app is a smoke test. Leave it to the tester session, or the user can run it.';
+  'Starting the app is a smoke test. Leave it to the tester, or the user can run it.';
 const NO_TESTER_SUBAGENT =
-  'The tester runs in its own session. End your turn with a tester prompt.';
+  'Only the planner session starts a tester. End your turn with a tester prompt.';
+const NO_WRITER_SUBAGENT = 'Only the tester starts a test-writer.';
+const TESTER_AGENTS =
+  'The tester may only start test-writer agents, and a test-writer starts none.';
 const NO_NESTED_CLAUDE =
-  'Do not start another Claude session from here. The user runs the coder and tester sessions.';
+  'Do not start another Claude session from here. The planner uses the Agent tool, and the user runs the sessions.';
 const NO_DYNAMIC_COMMAND =
   'The command name or subcommand is a variable, $(...) or a glob, so it cannot be checked. Write it out.';
 const NO_PIPED_SHELL =
@@ -430,6 +573,10 @@ const TESTER_SCOPE =
 
 // Folders that `cd` or `pushd` moved to earlier in the command line. Tester paths are checked from each of them.
 const cdTargets = [];
+// Stdin checks of each shell call, run again at the end, when every `cd` target is known.
+const stdinChecks = [];
+// A zsh glob qualifier with `D` at the end of a word, like `x(D)` or `*(.D)`: its `*` matches dotfiles too.
+const DOTS_QUALIFIER = /\([^()]*D[^()]*\)$/;
 // Words with an unquoted glob or brace list, like `gi?` or `{git,push}`. The shell expands them, so they are not literal names.
 const globbedWords = new Set();
 // Caches, so long commands stay fast. Above the limits the guard fails closed.
@@ -437,7 +584,8 @@ const realPaths = new Map();
 // Cached paths that do not exist. Nothing below them is checked on disk.
 const missingPaths = new Set();
 const secretPaths = new Map();
-const MAX_CD_TARGETS = 50;
+// Each relative `cd` is resolved from every earlier folder, so 7 nested ones make 128 folders.
+const MAX_CD_TARGETS = 128;
 const MAX_PATH_CHECKS = 20_000;
 // Time since the process started. Well under the 10 s hook timeout, also on slow CI runners.
 const MAX_CHECK_MS = 3000;
@@ -458,8 +606,10 @@ try {
 
 const tool = String(input?.tool_name ?? '');
 const args = input?.tool_input ?? {};
-// The tester subagent or a session started with `claude --agent tester`. Claude Code sets agent_type, not the model.
-const isTester = input?.agent_type === 'tester';
+// A tester or test-writer, as a subagent or a `claude --agent tester` session. Claude Code sets agent_type, not the model.
+const isTester = TEST_ROLES.has(input?.agent_type);
+// Only the main session started with `claude --agent planner`. A subagent always has an agent_id.
+const isPlanner = input?.agent_type === 'planner' && !input?.agent_id;
 const projectDir = realPathOf(
   resolve(process.env.CLAUDE_PROJECT_DIR ?? input?.cwd ?? process.cwd()),
 );
@@ -480,13 +630,16 @@ if (FILE_TOOLS.has(tool)) {
   )
     block(TESTER_SCOPE);
 }
-if (
-  ['Agent', 'Task'].includes(tool) &&
-  String(args.subagent_type ?? '')
+if (['Agent', 'Task'].includes(tool)) {
+  const target = String(args.subagent_type ?? '')
     .trim()
-    .toLowerCase() === 'tester'
-)
-  block(NO_TESTER_SUBAGENT);
+    .toLowerCase();
+  if (target === 'tester' && !isPlanner) block(NO_TESTER_SUBAGENT);
+  if (target === 'test-writer' && input?.agent_type !== 'tester')
+    block(NO_WRITER_SUBAGENT);
+  // Any other agent type could write app code for the tester.
+  if (isTester && target !== 'test-writer') block(TESTER_AGENTS);
+}
 if (tool === 'Grep') {
   const path = String(args.path ?? '');
   if (
@@ -536,7 +689,9 @@ function checkCommand(command) {
     block(NO_UNCHECKABLE);
   const globWords = [];
   const commands = splitCommand(command, 0, globWords);
-  if (dotGlobs(globWords).some(globMatchesEnv)) block(NO_ENV);
+  // bash `dotglob` (also set by `GLOBIGNORE`) and zsh `globdots` let a plain `*` match dotfiles. zsh ignores `_` in option names.
+  const dotsOn = /dotglob|globdots|globignore/i.test(plain.replace(/_/g, ''));
+  if (dotGlobs(globWords, dotsOn).some(globMatchesEnv)) block(NO_ENV);
   // Decoded `$'\x2eenv'` only shows up in the parsed words.
   if (
     commands.some((words) =>
@@ -551,7 +706,7 @@ function checkCommand(command) {
     !word.startsWith('-var-file=');
   if (
     commands.some((words) => fileWords(words).some(secret)) ||
-    globWords.some(secretGlob)
+    globWords.some((glob) => secretGlob(glob, dotsOn))
   )
     block(NO_SECRETS);
   for (const words of commands) {
@@ -596,7 +751,7 @@ function checkCommand(command) {
           checkTime();
           if (
             isSecretPath(
-              resolve(dir, expandPath(path)),
+              resolve(dir, expandPath(path, dir)),
               glob || /[*?[{(]/.test(dir),
             )
           )
@@ -615,6 +770,8 @@ function checkCommand(command) {
     if (!isTester && isAppStart(words)) block(NO_APP_START);
     if (isTester && changesAppCode(words)) block(TESTER_SCOPE);
   }
+  // `cd /dev && echo x | bash stdin`: now every `cd` target is known.
+  if (stdinChecks.some((check) => check())) block(NO_PIPED_SHELL);
 }
 
 /**
@@ -705,12 +862,14 @@ function rgGlob(word, next) {
 }
 
 /** A glob word that can expand to a credential folder: `~/.aw?/x`, `~/.ss[h]`, `~/.config/gclou?`. */
-function secretGlob(glob) {
+function secretGlob(glob, dotsOn = false) {
   if (!hasGlob(glob)) return false;
   const parts = expandPath(glob).split('/');
   // A plain `*` skips dotfiles, so only a part that starts like a dotfile can reach `.aws` or `.config`.
+  // Not with `dotglob` / `globdots` on, or with a zsh qualifier that has `D`, like `x(D)`.
+  const dots = dotsOn || DOTS_QUALIFIER.test(glob);
   const dotPart = (part, names) =>
-    /^[.[{(]/.test(part) && partMatches(part, names);
+    (dots || /^[.[{(]/.test(part)) && partMatches(part, names);
   return parts.some(
     (part, i) =>
       dotPart(
@@ -735,15 +894,18 @@ function partMatches(part, names) {
   }
 }
 
-/** Shell words with unquoted glob characters (`.*`, `.en?`, `{.,}env`) that can expand to a dotfile. */
-function dotGlobs(globWords) {
+/** Shell words with unquoted glob characters (`.*`, `.en?`, `{.,}env`) that can expand to a dotfile. With `dotsOn`, any glob can. */
+function dotGlobs(globWords, dotsOn = false) {
   return globWords
     .map((glob) => glob.split('/').pop() ?? '')
     .filter(
       (name) =>
         name !== '{' &&
         /(^|[^\\])[*?[{(]/.test(name) &&
-        (/^[.(]/.test(name) || /(^|[^\\])\{/.test(name)),
+        (dotsOn ||
+          DOTS_QUALIFIER.test(name) ||
+          /^[.(]/.test(name) ||
+          /(^|[^\\])\{/.test(name)),
     );
 }
 
@@ -878,6 +1040,9 @@ function openCommand(words, depth, globWords) {
     );
   }
   const real = unwrap(words);
+  // `export GIT_PAGER=...` sets the env of every later command.
+  if (EXPORTERS.has(commandName(real[0])) && exportsGitEnv(real.slice(1)))
+    block(NO_GIT_ENV);
   if (readsCodeFromStdin(words, real)) block(NO_PIPED_SHELL);
   // `find -exec git push \;` runs a command of its own.
   if (commandName(real[0]) === 'find') {
@@ -917,15 +1082,22 @@ function findExecs(words) {
  */
 function readsCodeFromStdin(words, real) {
   const name = commandName(real[0]);
-  // `/dev/./stdin` and `//dev/stdin` are stdin too, so the path is normalized first.
+  // `/dev/./stdin` and `//dev/stdin` are stdin too, so the path is normalized first. `$PWD` is each possible folder.
   const fromStdin = (file) =>
     !file ||
     file === '-' ||
     file.includes(SUBSTITUTION) ||
     globbedWords.has(file) ||
-    bases().some((base) => STDIN_FILE.test(resolve(base, expandPath(file))));
+    bases().some((base) =>
+      STDIN_FILE.test(resolve(base, expandPath(file, base))),
+    );
+  // The file is checked again at the end, when every `cd` target is known: `cd /dev && echo x | bash stdin`.
+  const later = (check) => {
+    stdinChecks.push(check);
+    return check();
+  };
   if (name === 'source' || name === '.')
-    return fromStdin(shellOperands(real).file);
+    return later(() => fromStdin(shellOperands(real).file));
   if (!SHELLS.has(name)) return false;
   if (real.length === 2 && ['--version', '--help'].includes(real[1]))
     return false;
@@ -936,12 +1108,21 @@ function readsCodeFromStdin(words, real) {
   // Each non-empty reading is checked as commands, so only an all-empty `-c` reads stdin.
   if (texts !== null) return texts.every((text) => !text.trim());
   if (words.scriptHeredoc || words.heredocStdin) return false;
-  const { file, stdin } = shellOperands(real);
-  return stdin || fromStdin(file);
+  // zsh names an option in the same word (`-oshwordsplit`); bash reads `-Ox extglob` as `-O extglob -x`. Other shells get both readings.
+  const readings = name === 'zsh' ? [true] : [true, false];
+  return later(() =>
+    readings.some((inline) => {
+      const { file, stdin } = shellOperands(real, inline);
+      return stdin || fromStdin(file);
+    }),
+  );
 }
 
-/** The script file of a shell call, past options and their values. `stdin` is set by `-s`, which reads stdin even with arguments. */
-function shellOperands(words) {
+/**
+ * The script file of a shell call, past options and their values. `stdin` is set by `-s`, which reads stdin even with arguments.
+ * With `inline`, a group that starts with `o` or `O` names the option in the same word, like zsh `-oshwordsplit`.
+ */
+function shellOperands(words, inline = true) {
   let stdin = false;
   let i = 1;
   for (; i < words.length; i += 1) {
@@ -961,7 +1142,7 @@ function shellOperands(words) {
     }
     const group = /^[-+]([a-zA-Z]+)$/.exec(word)?.[1] ?? '';
     // zsh `-oshwordsplit` names the option in the same word.
-    if (/^[oO]./.test(group)) continue;
+    if (inline && /^[oO]./.test(group)) continue;
     if (group.includes('s')) stdin = true;
     // Each `o` or `O` in a group takes the next word: `-euo pipefail`, `-Ox extglob`.
     i += (group.match(/[oO]/g) ?? []).length;
@@ -997,6 +1178,8 @@ function parseCommands(line, nested, globWords) {
   let wordParens = 0;
   // Inside `[[ ... ]]` a pattern never makes file names, so no glob qualifier runs.
   let inTest = false;
+  // Inside the list of a zsh short loop `for x (a b) cmd`.
+  let forList = false;
   const add = (char, quoted) => {
     word = (word ?? '') + char;
     glob =
@@ -1011,7 +1194,12 @@ function parseCommands(line, nested, globWords) {
         /\([^()]*[e+][^()]*\)$/.test((glob ?? '').replace(/\\./g, ''))
       )
         block(NO_UNCHECKABLE);
-      if (word === '[[') inTest = true;
+      // Only an unquoted `[[` that starts a command opens a test: `echo '[['` does not.
+      if (
+        glob === '[[' &&
+        commands.at(-1).every((part) => SHELL_KEYWORDS.has(part))
+      )
+        inTest = true;
       if (word === ']]') inTest = false;
       commands.at(-1).push(word);
       globWords.push(glob ?? '');
@@ -1157,12 +1345,32 @@ function parseCommands(line, nested, globWords) {
         commands.at(-1).push(operator);
       }
     } else if (char === '(' && /^\w+(\[[^\]]*\])?\+?=$/.test(word ?? '')) {
-      // An array `arr=(a $(b))` is one word. Its `$(...)` still runs.
+      // An array `arr=(a $(b) <(c))` is one word. Its `$(...)`, `<(...)`, `>(...)` and zsh `=(...)` still run.
       const end = substitutionEnd(line, i - 1);
       const text = line.slice(i + 1, end);
       collectSubstitutions(text, nested);
+      collectProcessSubstitutions(text, nested);
       add(`(${text})`, true);
       i = end;
+    } else if (char === '(' && word === '=') {
+      // zsh `=(cmd)` runs `cmd` and gives a temp file: `cat =(git push)`.
+      const end = substitutionEnd(line, i - 1);
+      nested.push(line.slice(i + 1, end));
+      word = null;
+      glob = null;
+      add(SUBSTITUTION, false);
+      i = end;
+    } else if (
+      char === '(' &&
+      word === null &&
+      commands.at(-1).length === 2 &&
+      commands.at(-1)[0] === 'for'
+    ) {
+      // zsh short loop `for x (a b) cmd`: the list holds plain words, and the body starts after `)`.
+      forList = true;
+    } else if (char === ')' && forList && wordParens === 0) {
+      endCommand();
+      forList = false;
     } else if (
       char === '(' &&
       line[i + 1] !== ')' &&
@@ -1309,6 +1517,17 @@ function skipHeredocBodies(line, start, heredocs, nested) {
   return at;
 }
 
+/** Pushes the code of each `<(...)`, `>(...)` and zsh `=(...)` in an array literal. Quoted ones count too (fail closed). */
+function collectProcessSubstitutions(text, nested) {
+  for (let i = 0; i < text.length; i += 1) {
+    if ('<>='.includes(text[i]) && text[i + 1] === '(') {
+      const end = substitutionEnd(text, i);
+      nested.push(text.slice(i + 2, end));
+      i = end;
+    }
+  }
+}
+
 function collectSubstitutions(text, nested, depth = 0) {
   if (depth > MAX_NESTING) block('This command nests too deep to check.');
   for (let i = 0; i < text.length; i += 1) {
@@ -1325,6 +1544,126 @@ function collectSubstitutions(text, nested, depth = 0) {
   }
 }
 
+/** True for `NAME=value` that makes git load other config or run a command. */
+function setsGitEnv(word) {
+  const match = /^(\w+)(\[[^\]]*\])?\+?=(.*)$/s.exec(word);
+  if (!match || !GIT_ENV.test(match[1])) return false;
+  return !(VIEWER_ENV.test(match[1]) && SAFE_VIEWER.test(match[3]));
+}
+
+/** NO_GIT_CONFIG when git runs an alias or add-on, writes config, or gets a `-c` key that is not for display. */
+function gitConfigRule(words, sub, args) {
+  for (let i = 1; i < words.length && words[i].startsWith('-'); i += 1) {
+    const word = words[i];
+    let setting = null;
+    if (word === '-c' || word === '--config-env') setting = words[++i] ?? '';
+    else if (word.startsWith('--config-env='))
+      setting = word.slice('--config-env='.length);
+    else if (word.startsWith('--exec-path=')) return NO_GIT_CONFIG;
+    else if (GIT_VALUE_FLAGS.has(word)) i += 1;
+    if (setting !== null && !GIT_DISPLAY_CONFIG.test(setting.split('=')[0]))
+      return NO_GIT_CONFIG;
+  }
+  if (sub && !GIT_COMMANDS.has(sub)) return NO_GIT_CONFIG;
+  if (sub === 'config' && writesGitConfig(args)) return NO_GIT_CONFIG;
+  return null;
+}
+
+/** The `git config` option a long name means: itself, or the one option it is a unique prefix of. Null when unknown. */
+function gitConfigOption(name) {
+  if (GIT_CONFIG_OPTIONS.includes(name)) return name;
+  const matches = GIT_CONFIG_OPTIONS.filter((option) =>
+    option.startsWith(name),
+  );
+  return matches.length === 1 ? matches[0] : null;
+}
+
+/** True unless `git config` only reads: a read action, or the old form with one name and no value. Unknown options count as writes. */
+function writesGitConfig(args) {
+  const positional = [];
+  let reads = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i];
+    if (word === '--') {
+      positional.push(...args.slice(i + 1));
+      break;
+    }
+    if (word.startsWith('--')) {
+      const name = word.slice(2).split('=')[0];
+      // `--no-...` options take no value and never act.
+      if (name.startsWith('no-')) continue;
+      const option = gitConfigOption(name);
+      if (!option || GIT_CONFIG_WRITES.has(option)) return true;
+      if (GIT_CONFIG_READS.has(option)) reads = true;
+      else if (GIT_CONFIG_VALUE_OPTIONS.has(option) && !word.includes('='))
+        i += 1;
+    } else if (/^-./.test(word)) {
+      // Short options: `e` edits, `l` lists, `z` changes the output, `f` and `t` take the rest or the next word.
+      for (let k = 1; k < word.length; k += 1) {
+        const letter = word[k];
+        if (letter === 'l') reads = true;
+        else if (letter === 'f' || letter === 't') {
+          if (k === word.length - 1) i += 1;
+          break;
+        } else if (letter !== 'z') return true;
+      }
+    } else positional.push(word);
+  }
+  if (['get', 'list'].includes(positional[0] ?? '')) return false;
+  if (
+    /^(set|unset|rename-section|remove-section|edit)$/.test(positional[0] ?? '')
+  )
+    return true;
+  return !reads && positional.length > 1;
+}
+
+/** True when git runs a command you give it: a runner subcommand or action, or an option like `--upload-pack` or `clone -c`. */
+function gitRunsCommand(sub, args) {
+  if (GIT_RUNNERS.has(sub)) return true;
+  if (
+    GIT_RUNNER_ACTIONS.has(sub) &&
+    GIT_RUNNER_ACTIONS.get(sub) === skipOptions(args)[0]
+  )
+    return true;
+  const { long: longs = [], short: letters = '' } =
+    GIT_RUNNER_OPTIONS.get(sub) ?? {};
+  for (const word of args) {
+    if (word === '--') break;
+    const name = word.split('=')[0];
+    if (
+      name.length > 2 &&
+      name.startsWith('--') &&
+      longs.some((option) => option.startsWith(name))
+    )
+      return true;
+    if (
+      /^-[^-]/.test(word) &&
+      [...word.slice(1)].some((letter) => letters.includes(letter))
+    )
+      return true;
+  }
+  return false;
+}
+
+/** True when `export`, `declare` and the like set a git env var: by name, by a hidden name (`GIT_{A=1}`, `$X`), or through a nameref. */
+function exportsGitEnv(args) {
+  const nameref = args.some((word) => /^-[a-zA-Z]*n/.test(word));
+  return args.some(
+    (word) =>
+      setsGitEnv(word) ||
+      (!word.startsWith('-') && /[{}$`*?[]/.test(word.split('=')[0])) ||
+      (nameref && GIT_ENV.test(word.split('=').pop() ?? '')),
+  );
+}
+
+/** The words without redirects and their targets, so `git config x 2>/dev/null` has one argument. */
+function withoutRedirects(words) {
+  return words.filter(
+    (word, i) =>
+      !REDIRECT_TOKENS.has(word) && !REDIRECT_TOKENS.has(words[i - 1] ?? ''),
+  );
+}
+
 /** Drops `VAR=1`, shell keywords and wrappers like `timeout 10`, so the real command comes first. */
 function unwrap(words) {
   let rest = words;
@@ -1332,6 +1671,7 @@ function unwrap(words) {
     const name = commandName(rest[0]);
     const testEnd = { '[[': ']]', '[': ']' }[rest[0]];
     if (/^\w+(\[[^\]]*\])?\+?=/.test(rest[0]) || SHELL_KEYWORDS.has(rest[0])) {
+      if (setsGitEnv(rest[0])) block(NO_GIT_ENV);
       rest = rest.slice(1);
     } else if (rest[0] === 'function') {
       // `function f g { git push }`: zsh allows more names, so the body starts after `{`.
@@ -1358,6 +1698,10 @@ function unwrap(words) {
       vaultRunsAllowed(awsVaultCall(rest).inner)
     ) {
       rest = awsVaultCall(rest).inner;
+    } else if (/^git-./.test(name)) {
+      // `git-push`, also by path from git's exec path, runs `git push`.
+      rest = ['git', name.slice(4), ...rest.slice(1)];
+      break;
     } else {
       break;
     }
@@ -1455,8 +1799,10 @@ function afterShellOptions(words) {
       if (i > 0) add(words.slice(i).join(' '));
       starts.push(i + 1);
       // The word after `-o`/`-O` is a value in bash but can be the string or another option in zsh, so follow both readings.
-      if (/^[-+][a-zA-Z]*[oO]/.test(word) && i + 1 < words.length)
-        starts.push(i + 2);
+      // Each `o` or `O` in a group takes one more word in bash: `-oO pipefail extglob`.
+      const values = (/^[-+]([a-zA-Z]*)/.exec(word)?.[1] ?? '').match(/[oO]/g);
+      for (let k = 2; k <= (values?.length ?? 0) + 1; k += 1)
+        if (i + k <= words.length) starts.push(i + k);
     }
   }
   return [...strings];
@@ -1603,8 +1949,10 @@ function awsCall(words) {
 }
 
 /** Returns the hard rule a command breaks (commit, push, pull, deploy, publish), or null. */
-function hardRule(words) {
-  const name = commandName(words[0]);
+function hardRule(allWords) {
+  const name = commandName(allWords[0]);
+  // A redirect is not a git word: `git config x 2>/dev/null` only reads.
+  const words = name === 'git' ? withoutRedirects(allWords) : allWords;
   const [sub = '', next = '', ...rest] = skipOptions(
     words.slice(1),
     name === 'git' ? GIT_VALUE_FLAGS : undefined,
@@ -1616,6 +1964,14 @@ function hardRule(words) {
       (sub === 'tag' && createsTag([next, ...rest].filter(Boolean))))
   ) {
     return NO_COMMIT;
+  }
+  if (name === 'git') {
+    // `git credential fill` and the helpers print saved passwords.
+    if (sub.startsWith('credential')) return NO_SECRETS;
+    const args = skipOptions(words.slice(1), GIT_VALUE_FLAGS).slice(1);
+    const config = gitConfigRule(words, sub, args);
+    if (config) return config;
+    if (gitRunsCommand(sub, args)) return NO_GIT_RUNS;
   }
   if (name === 'gh') {
     if (sub === 'pr' && ['create', 'merge'].includes(next)) return NO_COMMIT;
@@ -1835,6 +2191,47 @@ function isAppStart(words) {
   );
 }
 
+/**
+ * Files and folders git writes itself: every `--output` or `--output-directory` (prefixes too) and `-o` of archive and format-patch.
+ * Each one is seen from the folder the `-C` options lead to.
+ */
+function gitOutputs(words) {
+  let dir = '';
+  let i = 1;
+  for (; i < words.length && words[i].startsWith('-'); i++) {
+    if (words[i] === '-C') {
+      const next = expandPath(words[++i] ?? '');
+      dir = isAbsolute(next) ? next : join(dir, next);
+    } else if (GIT_VALUE_FLAGS.has(words[i])) i++;
+  }
+  const valueLetters = GIT_SHORT_OUTPUT.get(words[i] ?? '');
+  const paths = [];
+  for (let j = i + 1; j < words.length; j++) {
+    const word = words[j];
+    const eq = word.indexOf('=');
+    const flag = eq < 0 ? word : word.slice(0, eq);
+    if (
+      flag.length > 2 &&
+      flag.startsWith('--') &&
+      GIT_OUTPUT_FLAGS.some((output) => output.startsWith(flag))
+    ) {
+      paths.push(eq < 0 ? (words[++j] ?? '') : word.slice(eq + 1));
+    } else if (valueLetters && /^-[^-]/.test(word)) {
+      // In a short group like `-ko dir`, a letter that takes a value ends the group.
+      for (let k = 1; k < word.length && !valueLetters.has(word[k]); k++) {
+        if (word[k] === 'o') {
+          paths.push(word.slice(k + 1) || (words[++j] ?? ''));
+          break;
+        }
+      }
+    }
+  }
+  return paths.map((path) => {
+    const full = expandPath(path);
+    return !full || isAbsolute(full) ? full : join(dir, full);
+  });
+}
+
 /** Tester Bash commands that rewrite app code: fixers, in-place edits, installs, copies, deletes and redirects. */
 function changesAppCode(words, depth = 0) {
   if (depth > MAX_NESTING) return true;
@@ -1877,10 +2274,15 @@ function changesAppCode(words, depth = 0) {
     return words.some((word) => /^(-\w*i|--in-place)/.test(word));
   if (name === 'awk' || name === 'gawk') return words.includes('inplace');
   if (name === 'patch') return !words.includes('--dry-run');
-  if (name === 'git')
-    return GIT_FILE_WRITES.has(
-      skipOptions(words.slice(1), GIT_VALUE_FLAGS)[0] ?? '',
+  if (name === 'git') {
+    if (gitOutputs(words).some(isAppPath)) return true;
+    const [sub = '', action = ''] = skipOptions(
+      words.slice(1),
+      GIT_VALUE_FLAGS,
     );
+    if (sub === 'stash') return !GIT_STASH_READS.has(action);
+    return GIT_FILE_WRITES.has(sub);
+  }
   if (name === 'dd')
     return words.some(
       (word) => word.startsWith('of=') && isAppPath(word.slice(3)),
@@ -1942,7 +2344,7 @@ function isAppPath(target) {
   // An unknown `$NAME` or `$(...)` could point anywhere, so it counts as app code.
   if (path.includes('$') || path.includes(SUBSTITUTION)) return true;
   return bases().some((base) => {
-    const full = resolve(base, path);
+    const full = resolvePath(base, path);
     const rel = projectPath(full);
     return (
       rel !== null &&
@@ -1952,10 +2354,10 @@ function isAppPath(target) {
   });
 }
 
-/** `~`, `$HOME` and `$TMPDIR` as the shell expands them. Other variables stay as they are. */
-function expandPath(word) {
+/** `~`, `$HOME` and `$TMPDIR` as the shell expands them. Other variables stay as they are. `pwd` is the folder `$PWD` stands for. */
+function expandPath(word, pwd) {
   // Only `${NAME}`, or a bare `$NAME` not followed by a word character, `:` or `[`. `${HOME:0:0}` and zsh `$HOME:h` stay dynamic.
-  // `$PWD` is known only while there is one possible folder.
+  // Without `pwd`, `$PWD` is known only while there is one possible folder.
   return word
     .replace(/^~(?=\/|$)/, homedir())
     .replace(
@@ -1963,6 +2365,7 @@ function expandPath(word) {
       (whole, braced, bare) => {
         const name = braced ?? bare;
         if (name !== 'PWD') return process.env[name] ?? whole;
+        if (pwd) return pwd;
         const all = bases();
         return all.length === 1 ? all[0] : whole;
       },
@@ -1971,10 +2374,31 @@ function expandPath(word) {
 
 /** The path inside the project (`''` is the root), or null when it is outside. Symlinks are followed. */
 function projectPath(filePath) {
-  const rel = relative(projectDir, realPathOf(resolve(projectDir, filePath)))
+  const rel = relative(
+    projectDir,
+    realPathOf(resolvePath(projectDir, filePath)),
+  )
     .split('\\')
     .join('/');
   return rel === '..' || rel.startsWith('../') || isAbsolute(rel) ? null : rel;
+}
+
+/**
+ * Like `resolve()`, but each `..` goes up from the real folder so far, as the OS does after a link:
+ * with `test/sub -> src/modules`, `test/sub/../main.ts` is `src/main.ts`.
+ */
+function resolvePath(base, path, depth = 0) {
+  const parts = path.split(/[\\/]/);
+  if (!parts.includes('..')) return resolve(base, path);
+  let current = isAbsolute(path) ? sep : resolve(base);
+  for (const part of parts) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') {
+      checkTime();
+      current = dirname(followLinks(current, depth)[0]);
+    } else current = childPath(current, part);
+  }
+  return current;
 }
 
 /** A path in the system temp folder, where the tester may keep scratch files. Never a project file, even when the project is in /tmp. */
@@ -2036,7 +2460,7 @@ function followLinks(path, depth) {
             block('This path has too many links to check.');
           else
             [real, missing] = followLinks(
-              resolve(dirname(real), link),
+              resolvePath(dirname(real), link, depth + 1),
               depth + 1,
             );
         }

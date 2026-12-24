@@ -6,7 +6,7 @@ A small, production-ready NestJS API to start new backends from. It ships auth, 
 
 ## Quick start
 
-Needs Node 26.12.1 or newer (`nvm use` picks the version in `.nvmrc`; older 26.x has known security bugs, fixed in the 26.12.1 security release), pnpm (`npm install -g pnpm`; it switches to the version in `package.json` by itself) and Docker.
+Needs Node 26.15.0 or newer (`nvm use` picks the version in `.nvmrc`; older 26.x has known security bugs, fixed in the 26.15.0 security release), pnpm (`npm install -g pnpm`; it switches to the version in `package.json` by itself) and Docker.
 
 ```bash
 pnpm install
@@ -93,7 +93,7 @@ All of them are listed with short notes in [`.env.example`](.env.example) and ch
 
 ## Git and CI
 
-- Commit messages follow Conventional Commits (`feat(auth): add apple login`), checked by commitlint.
+- Commit messages follow Conventional Commits (`feat(auth): add apple login`), checked by commitlint. No AI credit lines (`Co-Authored-By: Claude ...`) in commits or PRs; the local commit-msg hook (`scripts/check-commit-msg.mjs`) rejects them in commit messages.
 - Pre-commit: lint + format on staged files and a gitleaks secret scan. Pre-push: lint, format check and build.
 - CI (GitHub Actions): secret scan, lint, format check, build and unit tests, plus e2e tests with Postgres and Redis, on every PR.
 - Work on a branch and merge through a PR. Migrations are generated at merge or release time, not on feature branches.
@@ -106,37 +106,35 @@ Deploy is **off by default**, so a fresh copy never deploys. Turn it on by setti
 
 ## Working with Claude Code
 
-This repo has a Claude Code setup that follows the team rules.
+This repo has a Claude Code setup that follows the team rules. New here? Read [`HOW_TO_USE.md`](HOW_TO_USE.md), or ask Claude to explain it to you.
 
 **Start here:** in a new project, run `/project-setup` before anything else. While `Project info` in `CLAUDE.md` says NOT SET, Claude asks you to run it first.
 
 | File | What it does |
 |---|---|
+| [`HOW_TO_USE.md`](HOW_TO_USE.md) | How to work with the agents: start, commands, watching agents, tips |
 | [`CLAUDE.md`](CLAUDE.md) | Main rules Claude reads every session: project info, hard rules, task flow, MD folders |
-| `.claude/settings.json` | Blocks commit/push, deploy commands and secret files (`.env`, `*.tfvars`, keys) |
-| `.claude/hooks/guard.mjs` | Blocks env and secret files, commit/push/deploy commands, secret managers (doppler, op, infisical, dotenv), tests or app starts outside the tester session, and tester writes to app code |
-| `.claude/agents/tester.md` | The **tester** session: writes and runs all tests, reviews the code, logs runs, writes corrections, ends each round with a coder prompt |
+| `.claude/settings.json` | Blocks commit/push, deploy commands and secret files (`.env`, `*.tfvars`, keys). Lets the safe checks (build, lint, format, typecheck, unit tests) run without a prompt |
+| `.claude/hooks/guard.mjs` | Blocks env and secret files, commit/push/deploy commands, secret managers (doppler, op, infisical, dotenv), tests or app starts outside the test roles, and test-role writes to app code. Only the planner starts a tester, and only a tester starts a test-writer |
+| `.claude/agents/` | The four roles: **planner**, **coder**, **tester** and **test-writer** |
 | `.claude/rules/` | Code rules (load when Claude touches `src/`, `test/` or `infra/`) |
 | `.claude/skills/` | Slash commands (below) |
 | `.claude/templates/` | MD templates for tasks, messages, logs and changelogs |
 
-**Task flow:** each task runs with two sessions, one coder and one tester. Keep both open for the whole task.
+**Task flow:** open one session and talk only to it.
 
 ```bash
-claude
+claude --agent planner
 ```
 
-```bash
-claude --agent tester
-```
-
-The coder ends with a **tester prompt**. Paste it into the tester session. The tester ends with a **coder prompt** (fixes, or PASS → `/task-done`). Paste it back. Repeat until PASS. Formats are in `CLAUDE.md` → How a task runs.
+The planner splits the work into groups that share no file. Each group gets a coder and a tester (Opus), and the tester's test-writers (Sonnet) write the specs. Up to 3 groups run at once in the same checkout. You see their questions and permission prompts in the planner's terminal. Details are in `CLAUDE.md` → How a task runs.
 
 The guard fails closed: if it cannot run (for example `node` is not on your PATH), Claude's tool calls are blocked until you fix it. It needs Claude Code 2.1.295 or newer.
 
 **Slash commands:**
 - `/project-setup`: first run on a new project or a new clone. Asks the project questions and creates the MD folders.
-- `/task-done`: closes a task. Changelog, file moves, branch check and the final report.
+- `/pending`: shows what waits for you. Ready commit and push commands, and the steps only a human can do.
+- `/task-done`: closes a task. Changelog, file moves, pending commit, e2e advice and the final report.
 - `/compare-branches`: before you commit, checks other devs' branches for overlaps and conflicts.
 - `/message <team> <topic>`: writes a message MD for frontend, backend, flutter or design, or handles the inbox.
 
